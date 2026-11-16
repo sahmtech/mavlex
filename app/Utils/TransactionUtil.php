@@ -79,11 +79,6 @@ class TransactionUtil extends Util
             'tax_amount' => $header_taxes['tax_amount'],
             'tax2_id' => $header_taxes['tax2_id'],
             'tax2_amount' => $header_taxes['tax2_amount'],
-            'tax_1_id' => $header_taxes['tax_1_id'],
-            'tax_1' => $header_taxes['tax_1'],
-            'tax_2_id' => $header_taxes['tax_2_id'],
-            'tax_2' => $header_taxes['tax_2'],
-            'tax_total' => $header_taxes['tax_total'],
             'final_total' => $final_total,
             'additional_notes' => ! empty($input['sale_note']) ? $input['sale_note'] : null,
             'staff_note' => ! empty($input['staff_note']) ? $input['staff_note'] : null,
@@ -251,19 +246,28 @@ class TransactionUtil extends Util
                 continue;
             }
 
+            $item_tax = $uf_data ? $this->num_uf($product['item_tax'] ?? 0) : ($product['item_tax'] ?? 0);
+            $has_minimum = $tax->min_amount !== null && $tax->min_amount !== '';
+            if ($has_minimum) {
+                if ($compound_tax_id === null) {
+                    $compound_tax_id = $tax->id;
+                }
+                $compound_tax_amount += $quantity * $item_tax;
+                continue;
+            }
+
             if ($simple_tax_id === null) {
                 $simple_tax_id = $tax->id;
             }
-            $item_tax = $uf_data ? $this->num_uf($product['item_tax'] ?? 0) : ($product['item_tax'] ?? 0);
             $simple_tax_amount += $quantity * $item_tax;
         }
 
-        return $this->withCashierTaxColumns([
+        return [
             'tax_id' => $simple_tax_id,
             'tax_amount' => $simple_tax_amount,
             'tax2_id' => $compound_tax_id,
             'tax2_amount' => $compound_tax_amount,
-        ]);
+        ];
     }
 
     /**
@@ -278,44 +282,10 @@ class TransactionUtil extends Util
                 'tax_amount' => $input['tax_amount'] ?? 0,
                 'tax2_id' => $input['tax2_id'] ?? null,
                 'tax2_amount' => $input['tax2_amount'] ?? 0,
-                'tax_1_id' => $input['tax_1_id'] ?? null,
-                'tax_1' => $this->plainDecimal($input['tax_1'] ?? 0),
-                'tax_2_id' => $input['tax_2_id'] ?? null,
-                'tax_2' => $this->plainDecimal($input['tax_2'] ?? 0),
-                'tax_total' => $this->plainDecimal($input['tax_total'] ?? 0),
             ];
         }
 
         return $this->sellHeaderTaxTotals($input['products'] ?? [], $uf_data);
-    }
-
-    /**
-     * Keep the cashier names beside the existing columns.
-     * tax_1 is the first API tax (the minimum tax when both exist, otherwise the only tax).
-     * tax_2 is the second API tax.
-     */
-    public function withCashierTaxColumns(array $headerTaxes)
-    {
-        $plainId = $headerTaxes['tax_id'] ?? null;
-        $plainAmount = $headerTaxes['tax_amount'] ?? 0;
-        $compoundId = $headerTaxes['tax2_id'] ?? null;
-        $compoundAmount = $headerTaxes['tax2_amount'] ?? 0;
-
-        if (! empty($compoundId)) {
-            $headerTaxes['tax_1_id'] = $compoundId;
-            $headerTaxes['tax_1'] = $this->plainDecimal($compoundAmount);
-            $headerTaxes['tax_2_id'] = $plainId;
-            $headerTaxes['tax_2'] = $this->plainDecimal($plainAmount);
-        } else {
-            $headerTaxes['tax_1_id'] = $plainId;
-            $headerTaxes['tax_1'] = $this->plainDecimal($plainAmount);
-            $headerTaxes['tax_2_id'] = null;
-            $headerTaxes['tax_2'] = $this->plainDecimal(0);
-        }
-
-        $headerTaxes['tax_total'] = $this->decimalAdd($headerTaxes['tax_1'], $headerTaxes['tax_2']);
-
-        return $headerTaxes;
     }
 
     public function plainDecimal($value, $scale = 10)
@@ -421,11 +391,6 @@ class TransactionUtil extends Util
             'tax_amount' => $header_taxes['tax_amount'],
             'tax2_id' => $header_taxes['tax2_id'],
             'tax2_amount' => $header_taxes['tax2_amount'],
-            'tax_1_id' => $header_taxes['tax_1_id'],
-            'tax_1' => $header_taxes['tax_1'],
-            'tax_2_id' => $header_taxes['tax_2_id'],
-            'tax_2' => $header_taxes['tax_2'],
-            'tax_total' => $header_taxes['tax_total'],
             'discount_type' => $input['discount_type'],
             'discount_amount' => $uf_data ? $this->num_uf($input['discount_amount']) : $input['discount_amount'],
             'discount_includes_tax' => ! empty($input['discount_includes_tax']) ? 1 : 0,
@@ -627,10 +592,6 @@ class TransactionUtil extends Util
                     'item_tax' => $uf_item_tax / $multiplier,
                     // 'tobacco_tax' => $product['tobacco_tax'],
                     'tobacco_tax' => !empty($product['tobacco_tax']) ? $product['tobacco_tax'] : 0,
-                    'tax_1' => $product['tax_1'] ?? 0,
-                    'tax_2' => $product['tax_2'] ?? 0,
-                    'tax_1_id' => ! empty($product['tax_1_id']) ? $product['tax_1_id'] : null,
-                    'tax_2_id' => ! empty($product['tax_2_id']) ? $product['tax_2_id'] : null,
 
                     'tax_id' => $product['tax_id'] == 0 ? null : $product['tax_id'],
 
@@ -858,10 +819,6 @@ class TransactionUtil extends Util
             'line_discount_amount' => $line_discount_amount,
             'item_tax' => $uf_data ? $this->num_uf($product['item_tax']) / $multiplier : $product['item_tax'] / $multiplier,
             'tax_id' => $product['tax_id'],
-            'tax_1' => $product['tax_1'] ?? 0,
-            'tax_2' => $product['tax_2'] ?? 0,
-            'tax_1_id' => ! empty($product['tax_1_id']) ? $product['tax_1_id'] : null,
-            'tax_2_id' => ! empty($product['tax_2_id']) ? $product['tax_2_id'] : null,
             'tobacco_tax' => ! empty($product['tobacco_tax']) ? $product['tobacco_tax'] : 0,
             'unit_price_inc_tax' => $uf_data ? $this->num_uf($product['unit_price_inc_tax']) / $multiplier : $product['unit_price_inc_tax'] / $multiplier,
             'sell_line_note' => ! empty($product['sell_line_note']) ? $product['sell_line_note'] : '',

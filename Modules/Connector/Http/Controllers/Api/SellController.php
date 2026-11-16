@@ -943,7 +943,7 @@ class SellController extends ApiController
                     if (! empty($input['supplied_taxes'])) {
                         $invoice_total = [
                             'total_before_tax' => $input['total_before_tax'] ?? 0,
-                            'tax' => $input['tax_total'] ?? 0,
+                            'tax' => ($input['tax_amount'] ?? 0) + ($input['tax2_amount'] ?? 0),
                             'discount' => $input['discount_amount'] ?? 0,
                             'final_total' => $input['final_total'],
                             'products' => $input['products'],
@@ -1311,7 +1311,7 @@ class SellController extends ApiController
             if (! empty($input['supplied_taxes'])) {
                 $invoice_total = [
                     'total_before_tax' => $input['total_before_tax'] ?? 0,
-                    'tax' => $input['tax_total'] ?? 0,
+                    'tax' => ($input['tax_amount'] ?? 0) + ($input['tax2_amount'] ?? 0),
                     'discount' => $input['discount_amount'] ?? 0,
                     'final_total' => $input['final_total'],
                     'products' => $input['products'],
@@ -1424,16 +1424,125 @@ class SellController extends ApiController
     }
 
     /**
-     * Invoice tax totals sent by the cashier. tax_1 is the first API tax.
-     * When both taxes exist, the existing plain column keeps the second tax
-     * and the compound column keeps the first tax.
+     * Header taxes follow the tax id on every line, not the tax_1/tax_2 slot.
+     * A single-tax line and the plain part of a compound line share one id,
+     * so their amounts are added together. A tax with a minimum amount is
+     * stored in tax2; every other tax is stored in tax_amount.
      */
     private function suppliedHeaderTaxes(array $data, array $sell_lines, $business_id)
     {
-        $sum_1 = '0';
-        $sum_2 = '0';
         $before_tax = '0';
         $gross = '0';
+        $amounts_by_id = [];
+
+        foreach ($sell_lines as $line) {
+            $quantity = $this->transactionUtil->plainDecimal($line['quantity'] ?? 0);
+            $before_tax = $this->transactionUtil->decimalAdd($before_tax, $this->transactionUtil->decimalMul($line['unit_price'] ?? 0, $quantity));
+            $gross = $this->transactionUtil->decimalAdd($gross, $this->transactionUtil->decimalMul($line['unit_price_inc_tax'] ?? 0, $quantity));
+            $this->addSuppliedTaxAmount($amounts_by_id, $line['tax_1_id'] ?? null, $line['tax_1'] ?? 0, $quantity);
+            $this->addSuppliedTaxAmount($amounts_by_id, $line['tax_2_id'] ?? null, $line['tax_2'] ?? 0, $quantity);
+        }
+
+        if ($amounts_by_id === []) {
+            return $this->suppliedHeaderTaxesFromSlots($data, $sell_lines, $business_id, $before_tax, $gross);
+        }
+
+        $split = $this->splitRegularAndCompoundTaxes($business_id, $amounts_by_id);
+
+        $total_before_tax = array_key_exists('total_before_tax', $data) && $data['total_before_tax'] !== ''
+            ? $this->transactionUtil->plainDecimal($data['total_before_tax'])
+            : $before_tax;
+
+        return $this->headerTaxResult($split, $gross, $total_before_tax);
+    }
+
+    /**
+     * Regular tax (no minimum) is tax_id/tax_amount.
+     * Compound tax (the rate that has a minimum) is tax2_id/tax2_amount.
+     */
+    private function splitRegularAndCompoundTaxes($business_id, array $amounts_by_id)
+    {
+        $rates = TaxRate::where('business_id', $business_id)
+            ->whereIn('id', array_keys($amounts_by_id))
+            ->get()
+            ->keyBy('id');
+
+        $plain_id = null;
+        $plain_amount = '0';
+        $compound_id = null;
+        $compound_amount = '0';
+
+        foreach ($amounts_by_id as $id => $amount) {
+            $rate = $rates->get($id);
+            $is_compound = $rate && $rate->min_amount !== null && $rate->min_amount !== '';
+            if ($is_compound) {
+                if ($compound_id === null) {
+                    $compound_id = (int) $id;
+                }
+                $compound_amount = $this->transactionUtil->decimalAdd($compound_amount, $amount);
+            } else {
+                if ($plain_id === null) {
+                    $plain_id = (int) $id;
+                }
+                $plain_amount = $this->transactionUtil->decimalAdd($plain_amount, $amount);
+            }
+        }
+
+        return [
+            'tax_id' => $plain_id,
+            'tax_amount' => $plain_amount,
+            'tax2_id' => $compound_id,
+            'tax2_amount' => $compound_amount,
+        ];
+    }
+
+    private function headerTaxResult(array $split, $gross, $total_before_tax)
+    {
+        $plain_id = $split['tax_id'];
+        $plain_amount = $split['tax_amount'];
+        $compound_id = $split['tax2_id'];
+        $compound_amount = $split['tax2_amount'];
+
+        return [
+            'tax_1' => $compound_id ? $compound_amount : $plain_amount,
+            'tax_2' => $compound_id ? $plain_amount : '0',
+            'tax_total' => $this->transactionUtil->decimalAdd($plain_amount, $compound_amount),
+            'tax_1_id' => $compound_id ?? $plain_id,
+            'tax_2_id' => $compound_id ? $plain_id : null,
+            'tax_id' => $plain_id,
+            'tax_amount' => $plain_amount,
+            'tax2_id' => $compound_id,
+            'tax2_amount' => $compound_amount,
+            'gross_total' => $gross,
+            'total_before_tax' => $total_before_tax,
+        ];
+    }
+
+    private function addSuppliedTaxAmount(array &$amounts, $tax_id, $unit_amount, $quantity)
+    {
+        if ($tax_id === null || $tax_id === '' || $tax_id === 0 || $tax_id === '0') {
+            return;
+        }
+
+        $portion = $this->transactionUtil->decimalMul($unit_amount, $quantity);
+        if (function_exists('bccomp') ? bccomp($portion, '0', 10) === 0 : (float) $portion == 0.0) {
+            return;
+        }
+
+        $id = (int) $tax_id;
+        if (! isset($amounts[$id])) {
+            $amounts[$id] = '0';
+        }
+        $amounts[$id] = $this->transactionUtil->decimalAdd($amounts[$id], $portion);
+    }
+
+    /**
+     * Older requests name the two header slots instead of a tax id per line.
+     */
+    private function suppliedHeaderTaxesFromSlots(array $data, array $sell_lines, $business_id, $before_tax, $gross)
+    {
+        $sum_1 = '0';
+        $sum_2 = '0';
         $first_1 = null;
         $first_2 = null;
 
@@ -1441,8 +1550,6 @@ class SellController extends ApiController
             $quantity = $this->transactionUtil->plainDecimal($line['quantity'] ?? 0);
             $sum_1 = $this->transactionUtil->decimalAdd($sum_1, $this->transactionUtil->decimalMul($line['tax_1'] ?? 0, $quantity));
             $sum_2 = $this->transactionUtil->decimalAdd($sum_2, $this->transactionUtil->decimalMul($line['tax_2'] ?? 0, $quantity));
-            $before_tax = $this->transactionUtil->decimalAdd($before_tax, $this->transactionUtil->decimalMul($line['unit_price'] ?? 0, $quantity));
-            $gross = $this->transactionUtil->decimalAdd($gross, $this->transactionUtil->decimalMul($line['unit_price_inc_tax'] ?? 0, $quantity));
             if ($first_1 === null && ! empty($line['tax_1_id'])) {
                 $first_1 = $line['tax_1_id'];
             }
@@ -1463,45 +1570,31 @@ class SellController extends ApiController
             ? $this->nullableTaxId($data['tax_2_id'], $business_id)
             : $first_2;
 
-        if (! empty($tax_1_id) && ! empty($tax_2_id)) {
-            $plain_id = $tax_2_id;
-            $plain_amount = $tax_2;
-            $compound_id = $tax_1_id;
-            $compound_amount = $tax_1;
-        } elseif (! empty($tax_1_id)) {
-            $plain_id = $tax_1_id;
-            $plain_amount = $tax_1;
-            $compound_id = null;
-            $compound_amount = '0';
-        } elseif (! empty($tax_2_id)) {
-            $plain_id = $tax_2_id;
-            $plain_amount = $tax_2;
-            $compound_id = null;
-            $compound_amount = '0';
-        } else {
-            $plain_id = null;
-            $plain_amount = '0';
-            $compound_id = null;
-            $compound_amount = '0';
+        $amounts_by_id = [];
+        foreach ([[$tax_1_id, $tax_1], [$tax_2_id, $tax_2]] as $pair) {
+            if (empty($pair[0])) {
+                continue;
+            }
+            $id = (int) $pair[0];
+            if (! isset($amounts_by_id[$id])) {
+                $amounts_by_id[$id] = '0';
+            }
+            $amounts_by_id[$id] = $this->transactionUtil->decimalAdd($amounts_by_id[$id], $pair[1]);
         }
 
+        $split = $this->splitRegularAndCompoundTaxes($business_id, $amounts_by_id);
         $total_before_tax = array_key_exists('total_before_tax', $data) && $data['total_before_tax'] !== ''
             ? $this->transactionUtil->plainDecimal($data['total_before_tax'])
             : $before_tax;
 
-        return [
-            'tax_1' => $tax_1,
-            'tax_2' => $tax_2,
-            'tax_total' => $tax_total,
-            'tax_1_id' => $tax_1_id,
-            'tax_2_id' => $tax_2_id,
-            'tax_id' => $plain_id,
-            'tax_amount' => $plain_amount,
-            'tax2_id' => $compound_id,
-            'tax2_amount' => $compound_amount,
-            'gross_total' => $gross,
-            'total_before_tax' => $total_before_tax,
-        ];
+        $result = $this->headerTaxResult($split, $gross, $total_before_tax);
+        $result['tax_1'] = $tax_1;
+        $result['tax_2'] = $tax_2;
+        $result['tax_total'] = $tax_total;
+        $result['tax_1_id'] = $tax_1_id;
+        $result['tax_2_id'] = $tax_2_id;
+
+        return $result;
     }
 
     private function nullableTaxId($value, $business_id)
@@ -1878,7 +1971,7 @@ class SellController extends ApiController
 
         if (! empty($supplied_taxes)) {
             $mapped = $this->suppliedHeaderTaxes($data, $sell_lines, $business_id);
-            foreach (['tax_1', 'tax_2', 'tax_total', 'tax_1_id', 'tax_2_id', 'tax_id', 'tax_amount', 'tax2_id', 'tax2_amount', 'total_before_tax'] as $tax_key) {
+            foreach (['tax_id', 'tax_amount', 'tax2_id', 'tax2_amount', 'total_before_tax'] as $tax_key) {
                 $formated_data[$tax_key] = $mapped[$tax_key];
             }
             $formated_data['supplied_taxes'] = 1;

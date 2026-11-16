@@ -76,13 +76,18 @@ class ProductResource extends JsonResource
             }
         }
     } else {
-        $price_withtax += (float)$v['default_sell_price'] * ($this->product_tax ? $this->product_tax->amount / 100 : 0);
-
-        if ($price_withtax < $this->product_tax->min_amount) {
-            $price_withtax = (float)$v['default_sell_price'] + $this->product_tax->min_amount;
+        $exclusive = (float) $v['default_sell_price'];
+        $inclusive = (float) ($v['sell_price_inc_tax'] ?? 0);
+        $rate = (float) ($this->product_tax->amount ?? 0);
+        if ($inclusive <= $exclusive) {
+            $inclusive = $exclusive + ($exclusive * ($rate / 100));
+            $minimum = $this->product_tax->min_amount;
+            if ($minimum !== null && $minimum !== '' && $inclusive < (float) $minimum) {
+                $inclusive = $exclusive + (float) $minimum;
+            }
         }
-
-        $tax_1 = (float)$v['default_sell_price'] * ($this->product_tax->amount / 100);
+        $price_withtax = $inclusive;
+        $tax_1 = round($inclusive - $exclusive, 2);
     }
 }
 
