@@ -2211,9 +2211,10 @@ class ProductUtil extends Util
                 $join->on('rpl.transaction_id', '=', 'return.id')
                     ->where('rpl.variation_id', '=', $variation_id);
             })
-            ->leftjoin('transaction_sell_lines as rsl', function ($join) use ($variation_id) {
-                $join->on('rsl.transaction_id', '=', 'return.id')
-                    ->where('rsl.variation_id', '=', $variation_id);
+            // سطر واحد لكل فاتورة أصلية. ربط كل سطر مردود بكل سطر في الفاتورة
+            // الأصلية كان يكرر نفس الحبة في تقرير المخزون (8 × 9 = 72).
+            ->leftjoin(DB::raw('(SELECT transaction_id, variation_id, SUM(quantity_returned) AS quantity_returned FROM transaction_sell_lines WHERE variation_id = '.((int) $variation_id).' GROUP BY transaction_id, variation_id) as rsl'), function ($join) {
+                $join->on('rsl.transaction_id', '=', 'return.id');
             })
             ->leftjoin('contacts as c', 'transactions.contact_id', '=', 'c.id')
             ->where('transactions.location_id', $location_id)
@@ -2222,7 +2223,12 @@ class ProductUtil extends Util
                     ->orWhere('pl.variation_id', $variation_id)
                     ->orWhere('al.variation_id', $variation_id)
                     ->orWhere('rpl.variation_id', $variation_id)
-                    ->orWhere('rsl.variation_id', $variation_id);
+                    ->orWhere(function ($legacy) use ($variation_id) {
+                        // مردودات قديمة بلا أسطر: الكمية مسجلة على الفاتورة الأصلية فقط.
+                        // مردود حديث فيه أسطر لا يُحسب منه إلا سطر هذا الصنف.
+                        $legacy->where('rsl.variation_id', $variation_id)
+                            ->whereRaw('NOT EXISTS (SELECT 1 FROM transaction_sell_lines AS own_sl WHERE own_sl.transaction_id = transactions.id)');
+                    });
             })
             ->whereIn('transactions.type', ['sell', 'purchase', 'stock_adjustment', 'opening_stock', 'sell_transfer', 'purchase_transfer', 'production_purchase', 'purchase_return', 'sell_return', 'production_sell'])
             ->select(

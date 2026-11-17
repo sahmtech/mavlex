@@ -1046,13 +1046,13 @@ class SellController extends ApiController
 
                     \Log::emergency('File:' . $e->getFile() . 'Line:' . $e->getLine() . 'Message:' . $e->getMessage());
 
-                    $output[] = $this->modelNotFoundExceptionResult($e);
+                    $output[] = $this->sellStoreError($e);
                 } catch (\Exception $e) {
                     DB::rollback();
 
                     \Log::emergency('File:' . $e->getFile() . 'Line:' . $e->getLine() . 'Message:' . $e->getMessage());
 
-                    $output[] = $this->otherExceptions($e);
+                    $output[] = $this->sellStoreError($e);
                 }
             }
         } catch (\Exception $e) {
@@ -1060,7 +1060,7 @@ class SellController extends ApiController
 
             \Log::emergency('File:' . $e->getFile() . 'Line:' . $e->getLine() . 'Message:' . $e->getMessage());
 
-            $output[] = $this->otherExceptions($e);
+            $output[] = $this->sellStoreError($e);
         }
 
         return $output;
@@ -1636,6 +1636,17 @@ class SellController extends ApiController
         $transaction->save();
 
         return $transaction;
+    }
+
+    private function sellStoreError($e)
+    {
+        $message = $e instanceof \Throwable ? $e->getMessage() : (string) $e;
+
+        return [
+            'error' => [
+                'message' => $message,
+            ],
+        ];
     }
 
     private function __getValue($key, $data, $obj, $default = null, $db_key = null)

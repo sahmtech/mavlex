@@ -46,7 +46,7 @@ class TransactionUtil extends Util
         $invoice_scheme_id = ! empty($input['invoice_scheme_id']) ? $input['invoice_scheme_id'] : null;
         $invoice_no = ! empty($input['invoice_no']) ? $input['invoice_no'] : $this->getInvoiceNumber($business_id, $input['status'], $input['location_id'], $invoice_scheme_id, $sale_type);
 
-        $final_total = $uf_data ? $this->num_uf($input['final_total']) : $input['final_total'];
+        $final_total = $this->moneyRound($uf_data ? $this->num_uf($input['final_total']) : $input['final_total']);
         $header_taxes = $this->resolveHeaderTaxes($input, $uf_data);
 
         $pay_term_number = isset($input['pay_term_number']) ? $input['pay_term_number'] : null;
@@ -306,6 +306,33 @@ class TransactionUtil extends Util
         return number_format((float) $value, $scale, '.', '');
     }
 
+    /**
+     * تقريب نصف لأعلى إلى خانتين قبل حفظ إجمالي الفاتورة.
+     * 5299.996 يصبح 5300.00.
+     */
+    public function moneyRound($value, $places = 2)
+    {
+        $number = $this->plainDecimal($value, $places + 6);
+        $negative = false;
+        if (isset($number[0]) && $number[0] === '-') {
+            $negative = true;
+            $number = substr($number, 1);
+        }
+
+        $increment = '0.'.str_repeat('0', $places).'5';
+        if (function_exists('bcadd')) {
+            $number = bcadd($number, $increment, $places + 6);
+        } else {
+            $number = number_format(((float) $number) + (float) $increment, $places + 6, '.', '');
+        }
+
+        $parts = explode('.', $number, 2);
+        $fraction = str_pad($parts[1] ?? '', $places, '0');
+        $rounded = $parts[0].'.'.substr($fraction, 0, $places);
+
+        return $negative ? '-'.$rounded : $rounded;
+    }
+
     public function decimalAdd($left, $right, $scale = 10)
     {
         $left = $this->plainDecimal($left, $scale);
@@ -368,7 +395,7 @@ class TransactionUtil extends Util
             $invoice_scheme_id = ! empty($input['invoice_scheme_id']) ? $input['invoice_scheme_id'] : null;
             $invoice_no = $this->getInvoiceNumber($business_id, $input['status'], $transaction->location_id, $invoice_scheme_id);
         }
-        $final_total = $uf_data ? $this->num_uf($input['final_total']) : $input['final_total'];
+        $final_total = $this->moneyRound($uf_data ? $this->num_uf($input['final_total']) : $input['final_total']);
         $header_taxes = $this->resolveHeaderTaxes($input, $uf_data);
 
         $pay_term_number = isset($input['pay_term_number']) ? $input['pay_term_number'] : null;
@@ -6624,6 +6651,16 @@ class TransactionUtil extends Util
                 continue;
             }
 
+            $requested = $uf_number ? $this->num_uf($product_line['quantity'] ?? 0) : (float) ($product_line['quantity'] ?? 0);
+            $sold_qty = (float) ($parent_line->getRawOriginal('quantity') ?? 0);
+            $already_returned = (float) ($parent_line->getRawOriginal('quantity_returned') ?? 0);
+            $remaining = $sold_qty - $already_returned;
+            // كمية أكبر من المتبقي (مثل 11 والصنف مباع 1) لا تُرحّل ولا تزيد المخزون.
+            if ($requested - $remaining > 0.0001) {
+                unset($input['products'][$index]);
+                continue;
+            }
+
             if (! isset($product_line['unit_price']) || $product_line['unit_price'] === '') {
                 $input['products'][$index]['unit_price'] = $parent_line->unit_price;
             }
@@ -6636,6 +6673,11 @@ class TransactionUtil extends Util
             if (empty($product_line['tax_id'])) {
                 $input['products'][$index]['tax_id'] = $parent_line->tax_id;
             }
+        }
+
+        $input['products'] = array_values($input['products']);
+        if (empty($input['products'])) {
+            throw new \Exception('Return quantity is greater than the quantity sold');
         }
 
         $invoice_total = $productUtil->calculateInvoiceTotal($input['products'], $input['tax_id'], $discount, $uf_number);
