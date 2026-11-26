@@ -287,6 +287,12 @@
               $line_items_discount = $round_sell_money($line_items_discount);
               $lines_tax = $round_sell_money($lines_tax);
               $after_line_discount = $round_sell_money($gross_before_discount - $line_items_discount);
+              $line_inclusive_total = 0;
+              foreach ($sell->sell_lines as $sell_line) {
+                  $line_inclusive_total += $round_sell_money((float) $sell_line->unit_price_inc_tax * (float) $sell_line->quantity);
+              }
+              $line_inclusive_total = $round_sell_money($line_inclusive_total);
+              $lines_already_match_total = abs($line_inclusive_total - (float) $sell->final_total) < 0.05;
               $discount_includes_tax = ! empty($sell->discount_includes_tax);
               $invoice_discount_money = (float) $sell->discount_amount;
               $inclusive_before = $round_sell_money($after_line_discount + $lines_tax);
@@ -295,7 +301,9 @@
                   $invoice_discount_money = $discount_base * ($invoice_discount_money / 100);
               }
               $invoice_discount_money = $round_sell_money($invoice_discount_money);
-              if ($discount_includes_tax) {
+              if ($lines_already_match_total) {
+                  $tax_ratio = 1;
+              } elseif ($discount_includes_tax) {
                   $inclusive_after = $round_sell_money($inclusive_before - $invoice_discount_money);
                   if ($inclusive_after < 0) {
                       $inclusive_after = 0;
@@ -375,7 +383,7 @@
             <tr>
               <th>{{ __('sale.view_total_excl_tax') }}: </th>
               <td></td>
-              <td><span class="display_currency pull-right" data-currency_symbol="true">{{ $gross_before_discount }}</span></td>
+              <td><span class="display_currency pull-right" data-currency_symbol="true">{{ $after_line_discount }}</span></td>
             </tr>
             <tr>
               <th>{{ __('sale.view_line_items_discount') }}:</th>

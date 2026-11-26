@@ -1471,12 +1471,14 @@ $(document).ready(function () {
         get_stock_value();
     }
 
-    if ($('#tax_report_date_range').length == 1) {
+    if ($('#tax_report_date_range').length == 1 && ($('.tax_diff').length || $('.tax_summary_output').length)) {
         updateTaxReport();
     }
 
     $('#tax_report_location_id, #tax_report_date_range, #tax_report_contact_id').change(function () {
-        updateTaxReport();
+        if ($('.tax_diff').length || $('.tax_summary_output').length) {
+            updateTaxReport();
+        }
     });
 });
 
@@ -1807,15 +1809,21 @@ function updateTaxReport() {
     var data = { start_date: start, end_date: end, location_id: location_id, contact_id: contact_id };
 
     var loader = '<i class="fas fa-sync fa-spin fa-fw margin-bottom"></i>';
-    $('.tax_diff').html(loader);
+    $('.tax_diff, .tax_summary_output, .tax_summary_input, .tax_summary_expense, .tax_summary_compound').html(loader);
     $.ajax({
         method: 'GET',
         url: '/reports/tax-report',
         dataType: 'json',
         data: data,
         success: function (data) {
-            $('.tax_diff').html(__currency_trans_from_en(data.tax_diff, true));
-            __highlight(data.tax_diff, $('.tax_diff'));
+            if ($('.tax_diff').length) {
+                $('.tax_diff').html(__currency_trans_from_en(data.tax_diff, true));
+                __highlight(data.tax_diff, $('.tax_diff'));
+            }
+            $('.tax_summary_output').html(__currency_trans_from_en(data.output_tax, true));
+            $('.tax_summary_input').html(__currency_trans_from_en(data.input_tax, true));
+            $('.tax_summary_expense').html(__currency_trans_from_en(data.expense_tax, true));
+            $('.tax_summary_compound').html(__currency_trans_from_en(data.compound_tax, true));
         },
     });
 }

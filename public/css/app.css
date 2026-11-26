@@ -1202,3 +1202,24 @@ table.table-text-center td, table.table-text-center th{
 #edit_sell_form #pos_table .product_row .help-block {
   margin-bottom: 0;
 }
+
+.purchase-line-totals {
+  border-top: 1px solid #d2d6de;
+  margin-top: 10px;
+  padding-top: 10px;
+}
+
+html[dir="rtl"] .purchase-line-totals,
+html[dir="rtl"] .purchase-line-totals td {
+  text-align: right !important;
+}
+
+.purchase-line-totals strong {
+  display: inline-block;
+  background: #e2e6eb;
+  color: #333;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 3px;
+  margin-inline-end: 6px;
+}

@@ -127,6 +127,72 @@ class Util
         return ($diff / $base) * 100;
     }
 
+    /**
+     * يفصل السعر الشامل إلى سعر قبل الضريبة ومبلغ الضريبة حسب ضريبة الصنف.
+     */
+    public function splitInclusiveComboPrice($inclusive, $product)
+    {
+        $inclusive = round((float) $inclusive, 4);
+        $empty = [
+            'unit_price' => $inclusive,
+            'item_tax' => 0,
+            'tobacco_tax' => 0,
+            'tax_id' => null,
+        ];
+        $tax = ! empty($product) ? $product->product_tax : null;
+        if (empty($tax)) {
+            return $empty;
+        }
+
+        $subTaxes = $tax->relationLoaded('sub_taxes') ? $tax->sub_taxes : $tax->sub_taxes()->get();
+        $exclusive = $inclusive;
+        $tobacco = 0;
+        $itemTax = 0;
+
+        if (! empty($tax->is_tax_group) && $subTaxes && $subTaxes->count() > 0) {
+            $minimumTax = $subTaxes->first(function ($sub) {
+                return $sub->min_amount !== null && $sub->min_amount !== '';
+            });
+            $plainTax = $subTaxes->first(function ($sub) {
+                return $sub->min_amount === null || $sub->min_amount === '';
+            });
+            $tobaccoRate = $minimumTax ? (float) $minimumTax->amount : 0;
+            $minimum = $minimumTax ? (float) $minimumTax->min_amount : 0;
+            $vatRate = $plainTax ? (float) $plainTax->amount : 0;
+            $factor = (1 + $tobaccoRate / 100) * (1 + $vatRate / 100);
+            $exclusive = $factor > 0 ? $inclusive / $factor : $inclusive;
+
+            if ($minimumTax && $minimum > 0 && $exclusive < $minimum) {
+                $exclusive = $vatRate > 0
+                    ? ($inclusive / (1 + $vatRate / 100)) - $minimum
+                    : $inclusive - $minimum;
+                if ($exclusive < 0) {
+                    $exclusive = 0;
+                }
+                $tobacco = $minimum;
+            } elseif ($minimumTax) {
+                $tobacco = $exclusive * ($tobaccoRate / 100);
+            }
+
+            $itemTax = $tobacco + (($exclusive + $tobacco) * ($vatRate / 100));
+        } else {
+            $rate = (float) $tax->amount;
+            if ($rate > 0) {
+                $exclusive = $inclusive * 100 / (100 + $rate);
+                $itemTax = $inclusive - $exclusive;
+            }
+        }
+
+        $itemTax = round($itemTax, 4);
+
+        return [
+            'unit_price' => round($inclusive - $itemTax, 4),
+            'item_tax' => $itemTax,
+            'tobacco_tax' => round($tobacco, 4),
+            'tax_id' => $tax->id,
+        ];
+    }
+
     //Returns all avilable purchase statuses
     public function orderStatuses()
     {

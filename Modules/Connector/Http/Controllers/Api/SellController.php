@@ -1792,7 +1792,12 @@ class SellController extends ApiController
                 if ($line_discount_type == 'percentage') {
                     $line_discount = $this->transactionUtil->calc_percentage($unit_price, $discount_amount);
                 }
-                $discounted_price = $unit_price - $line_discount;
+                $preserve_unit_price = ! empty($product_data['preserve_unit_price']);
+                $net_after_line_discount = $unit_price - $line_discount;
+                if ($net_after_line_discount < 0) {
+                    $net_after_line_discount = 0;
+                }
+                $discounted_price = $preserve_unit_price ? $unit_price : $net_after_line_discount;
 
                 $item_tax = 0;
                 $unit_price_inc_tax = $discounted_price;
@@ -1806,7 +1811,7 @@ class SellController extends ApiController
 
                 if ($supplied_line) {
                     $supplied_taxes = true;
-                    $supplied = $this->suppliedLineTax($product_data, $business_id, $discounted_price);
+                    $supplied = $this->suppliedLineTax($product_data, $business_id, $net_after_line_discount);
                     $item_tax = $supplied['item_tax'];
                     $unit_price_inc_tax = $supplied['unit_price_inc_tax'];
                     $tax_id = $supplied['tax_id'];
@@ -1858,6 +1863,7 @@ class SellController extends ApiController
                     'variation_id' => $variation->id,
                     'product_type' => $product->type,
                     'unit_price' => $unit_price,
+                    'preserve_unit_price' => $preserve_unit_price,
                     'line_discount_type' => $line_discount_type,
                     'line_discount_amount' => $discount_amount,
                     'tax_id' => $tax_id,
@@ -2127,6 +2133,7 @@ class SellController extends ApiController
      * Add Sell Return
      *
      * @bodyParam transaction_id integer required Id of the sell
+     * @bodyParam payments array optional. When present the return is paid in full by cash, for the stored final total. Example: [{"method":"cash","amount":"200.00"}]
      * @bodyParam transaction_date string transaction date format:Y-m-d H:i:s, Example: 2020-5-7 15:20:22
      * @bodyParam invoice_no string Invoice number of the return
      * @bodyParam discount_amount float discount amount applicable to the sale Example: 10.0000

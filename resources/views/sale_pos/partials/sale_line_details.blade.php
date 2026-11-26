@@ -28,6 +28,8 @@
                 @if( $sell_line->product->type == 'variable')
                 - {{ $sell_line->variations->product_variation->name ?? ''}}
                 - {{ $sell_line->variations->name ?? ''}},
+                @elseif($sell_line->product->type == 'modifier' && !empty($sell_line->variations->name) && $sell_line->variations->name != 'DUMMY')
+                - {{ $sell_line->variations->name }},
                 @endif
                 {{ $sell_line->variations->sub_sku ?? ''}}
                 @php
@@ -37,7 +39,7 @@
                 , {{$brand->name}}
                 @endif
 
-                @if(!empty($sell_line->sell_line_note))
+                @if(!empty($sell_line->sell_line_note) && strtolower(trim($sell_line->sell_line_note)) !== 'null')
                 <br> {{$sell_line->sell_line_note}}
                 @endif
                 @if($is_warranty_enabled && !empty($sell_line->warranties->first()) )

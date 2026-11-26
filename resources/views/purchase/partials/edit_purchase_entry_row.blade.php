@@ -20,7 +20,7 @@
                 <th class="{{$hide_tax}}">@lang( 'purchase.subtotal_before_tax' )</th>
                 <th class="{{$hide_tax}}">@lang( 'purchase.product_tax' )</th>
                 <th class="{{$hide_tax}}">@lang( 'purchase.net_cost' )</th>
-                <th>@lang( 'purchase.line_total' )</th>
+                <th>@if(!empty($is_purchase_order)) @lang( 'purchase.line_total' ) @else @lang( 'purchase.total_after_tax' ) @endif</th>
                 <th class="@if(!session('business.enable_editing_product_from_purchase') || !empty($is_purchase_order)) hide @endif">
                     @lang( 'lang_v1.profit_margin' )
                 </th>

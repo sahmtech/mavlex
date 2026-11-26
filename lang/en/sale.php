@@ -56,6 +56,8 @@ return [
     'payment_status' => 'Payment Status',
     'status' => 'Status',
     'total_amount' => 'Total amount',
+    'total_exc_tax' => 'Total excluding tax',
+    'return_amount' => 'Return',
     'total_paid' => 'Total paid',
     'total_remaining' => 'Total remaining',
     'payment_info' => 'Payment info',

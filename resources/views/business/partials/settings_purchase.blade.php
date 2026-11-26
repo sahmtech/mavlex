@@ -96,5 +96,38 @@
         </div>
     </div>
 
+    <div class="col-sm-6">
+        <div class="form-group">
+            <div class="checkbox">
+                <label>
+                {!! Form::checkbox('common_settings[enable_shipping_in_purchase]', 1, !empty($common_settings['enable_shipping_in_purchase']) , [ 'class' => 'input-icheck', 'id' => 'enable_shipping_in_purchase']); !!} {{ __( 'lang_v1.enable_shipping_in_purchase' ) }}
+                </label>
+              @show_tooltip(__('lang_v1.enable_shipping_in_purchase_help'))
+            </div>
+        </div>
+    </div>
+
+    <div class="col-sm-6">
+        <div class="form-group">
+            <div class="checkbox">
+                <label>
+                {!! Form::checkbox('common_settings[enable_additional_expense_in_purchase]', 1, !empty($common_settings['enable_additional_expense_in_purchase']) , [ 'class' => 'input-icheck', 'id' => 'enable_additional_expense_in_purchase']); !!} {{ __( 'lang_v1.enable_additional_expense_in_purchase' ) }}
+                </label>
+              @show_tooltip(__('lang_v1.enable_additional_expense_in_purchase_help'))
+            </div>
+        </div>
+    </div>
+
+    <div class="col-sm-6">
+        <div class="form-group">
+            <div class="checkbox">
+                <label>
+                {!! Form::checkbox('common_settings[enable_document_in_purchase]', 1, !empty($common_settings['enable_document_in_purchase']) , [ 'class' => 'input-icheck', 'id' => 'enable_document_in_purchase']); !!} {{ __( 'lang_v1.enable_document_in_purchase' ) }}
+                </label>
+              @show_tooltip(__('lang_v1.enable_document_in_purchase_help'))
+            </div>
+        </div>
+    </div>
+
     </div>
 </div>

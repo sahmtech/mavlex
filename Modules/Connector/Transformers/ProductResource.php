@@ -152,6 +152,9 @@ class ProductResource extends JsonResource
             }
         }
 
+        $array['modifiers'] = $this->apiModifiers();
+        unset($array['modifier_sets']);
+
         return array_diff_key($array, array_flip($this->__excludeFields()));
     }
 

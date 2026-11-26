@@ -341,7 +341,7 @@ class PurchaseController extends Controller
                 $transaction_data['discount_amount'] = 0;
             }
 
-            $transaction_data['tax_amount'] = $this->productUtil->num_uf($transaction_data['tax_amount'], $currency_details) * $exchange_rate;
+            $this->applyPurchaseLineHeaderTaxes($transaction_data, $request->input('purchases', []), $exchange_rate, $currency_details);
             $transaction_data['shipping_charges'] = $this->productUtil->num_uf($transaction_data['shipping_charges'], $currency_details) * $exchange_rate;
             $transaction_data['final_total'] = $this->productUtil->num_uf($transaction_data['final_total'], $currency_details) * $exchange_rate;
 
@@ -350,6 +350,9 @@ class PurchaseController extends Controller
             $transaction_data['type'] = 'purchase';
             $transaction_data['payment_status'] = 'due';
             $transaction_data['transaction_date'] = $this->productUtil->uf_date($transaction_data['transaction_date'], true);
+            if ($request->exists('due_date')) {
+                $this->applyDueDatePayTerm($transaction_data, $request->input('due_date'));
+            }
 
             //upload document
             $transaction_data['document'] = $this->transactionUtil->uploadFile($request, 'document', 'documents');
@@ -430,6 +433,10 @@ class PurchaseController extends Controller
             $output = ['success' => 0,
                 'msg' => __('messages.something_went_wrong'),
             ];
+        }
+
+        if (! empty($output['success']) && $request->input('save_and_new') == 1) {
+            return redirect()->action([\App\Http\Controllers\PurchaseController::class, 'create'])->with('status', $output);
         }
 
         return redirect('purchases')->with('status', $output);
@@ -675,6 +682,9 @@ class PurchaseController extends Controller
             //$update_data['exchange_rate'] = number_format(1 / $update_data['exchange_rate'], 2);
 
             $update_data['transaction_date'] = $this->productUtil->uf_date($update_data['transaction_date'], true);
+            if ($request->exists('due_date')) {
+                $this->applyDueDatePayTerm($update_data, $request->input('due_date'));
+            }
 
             //unformat input values
             $update_data['total_before_tax'] = $this->productUtil->num_uf($update_data['total_before_tax'], $currency_details) * $exchange_rate;
@@ -688,7 +698,7 @@ class PurchaseController extends Controller
                 $update_data['discount_amount'] = 0;
             }
 
-            $update_data['tax_amount'] = $this->productUtil->num_uf($update_data['tax_amount'], $currency_details) * $exchange_rate;
+            $this->applyPurchaseLineHeaderTaxes($update_data, $request->input('purchases', []), $exchange_rate, $currency_details);
             $update_data['shipping_charges'] = $this->productUtil->num_uf($update_data['shipping_charges'], $currency_details) * $exchange_rate;
             $update_data['final_total'] = $this->productUtil->num_uf($update_data['final_total'], $currency_details) * $exchange_rate;
             //unformat input values ends
@@ -1432,5 +1442,45 @@ class PurchaseController extends Controller
         }
 
         return $output;
+    }
+
+    private function applyDueDatePayTerm(array &$data, $due_date_input)
+    {
+        if ($due_date_input === null || $due_date_input === '') {
+            $data['pay_term_number'] = null;
+            $data['pay_term_type'] = null;
+
+            return;
+        }
+
+        $due_date = \Carbon::parse($this->productUtil->uf_date($due_date_input))->startOfDay();
+        $transaction_date = \Carbon::parse($data['transaction_date'])->startOfDay();
+        $data['pay_term_number'] = (int) $transaction_date->diffInDays($due_date, false);
+        $data['pay_term_type'] = 'days';
+    }
+
+    /**
+     * Store the purchase line tax on the transaction the same way a sale does:
+     * the plain tax id and its amount, and the compound tax separately.
+     */
+    private function applyPurchaseLineHeaderTaxes(array &$data, $purchases, $exchange_rate, $currency_details)
+    {
+        $products = [];
+        foreach ((array) $purchases as $line) {
+            $products[] = [
+                'tax_id' => $line['purchase_line_tax_id'] ?? null,
+                'quantity' => $this->productUtil->num_uf($line['quantity'] ?? 0, $currency_details),
+                'unit_price' => $this->productUtil->num_uf($line['purchase_price'] ?? 0, $currency_details),
+                'item_tax' => $this->productUtil->num_uf($line['item_tax'] ?? 0, $currency_details),
+            ];
+        }
+
+        $header_taxes = $this->transactionUtil->sellHeaderTaxTotals($products, false);
+        $rate = ($exchange_rate === null || $exchange_rate === '') ? 1 : $exchange_rate;
+
+        $data['tax_id'] = $header_taxes['tax_id'];
+        $data['tax_amount'] = $header_taxes['tax_amount'] * $rate;
+        $data['tax2_id'] = $header_taxes['tax2_id'];
+        $data['tax2_amount'] = $header_taxes['tax2_amount'] * $rate;
     }
 }

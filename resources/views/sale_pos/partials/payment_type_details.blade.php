@@ -1,3 +1,4 @@
+@if(empty($hide_extra_payment_fields))
 <div class="payment_details_div @if( $payment_line['method'] !== 'card' ) {{ 'hide' }} @endif" data-type="card" >
 	<div class="col-md-4">
 		<div class="form-group">
@@ -61,6 +62,7 @@
 		</div>
 	</div>
 </div>
+@endif
 
 @for ($i = 1; $i < 8; $i++)
 <div class="payment_details_div @if( $payment_line['method'] !== 'custom_pay_' . $i ) {{ 'hide' }} @endif" data-type="custom_pay_{{$i}}" >

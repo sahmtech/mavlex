@@ -16,6 +16,13 @@ $(document).ready(function() {
         ignoreReadonly: true,
     });
 
+    if ($('#due_date').length) {
+        $('#due_date').datetimepicker({
+            format: moment_date_format,
+            ignoreReadonly: true,
+        });
+    }
+
     //get suppliers
     $('#supplier_id').select2({
         ajax: {
@@ -61,12 +68,46 @@ $(document).ready(function() {
         },
     }).on('select2:select', function (e) {
         var data = e.params.data;
-        $('#pay_term_number').val(data.pay_term_number);
-        $('#pay_term_type').val(data.pay_term_type);
+        if ($('#due_date').length) {
+            set_purchase_due_date(data.pay_term_number, data.pay_term_type);
+        } else {
+            $('#pay_term_number').val(data.pay_term_number);
+            $('#pay_term_type').val(data.pay_term_type);
+        }
         $('#advance_balance_text').text(__currency_trans_from_en(data.balance), true);
         $('#advance_balance').val(data.balance);
         set_supplier_address(data);
     });
+
+    function set_purchase_due_date(number, type) {
+        var picker = $('#due_date').data('DateTimePicker');
+        if (!number || !type) {
+            if (picker) {
+                picker.clear();
+            } else {
+                $('#due_date').val('');
+            }
+            return;
+        }
+
+        var raw = $('#transaction_date').val();
+        var start = moment(raw, moment_date_format + ' ' + moment_time_format);
+        if (!start.isValid()) {
+            start = moment(raw, moment_date_format);
+        }
+        if (!start.isValid()) {
+            return;
+        }
+
+        var due = String(type) === 'months'
+            ? start.clone().add(parseInt(number, 10), 'months')
+            : start.clone().add(parseInt(number, 10), 'days');
+        if (picker) {
+            picker.date(due);
+        } else {
+            $('#due_date').val(due.format(moment_date_format));
+        }
+    }
 
     //Quick add supplier
     $(document).on('click', '.add_new_supplier', function() {
@@ -959,6 +1000,52 @@ function update_inline_profit_percentage(row) {
     __write_number(row.find('input.profit_percent'), profit_percent, true);
 }
 
+function round_purchase_money(value) {
+    if (!isFinite(value)) {
+        return 0;
+    }
+
+    var sign = value < 0 ? -1 : 1;
+    var stabilized = Math.round((Math.abs(value) + Number.EPSILON) * 1e8) / 1e8;
+    var cents = Math.round(stabilized * 100);
+
+    return (sign * cents) / 100;
+}
+
+function purchase_line_total_before_tax(row) {
+    var quantity = __read_number(row.find('.purchase_quantity'), true);
+    if (isNaN(quantity)) {
+        quantity = 0;
+    }
+
+    var shown_unit = __read_number(row.find('input.purchase_unit_cost'), true);
+    if (isNaN(shown_unit)) {
+        shown_unit = 0;
+    }
+
+    var unit_inc = __read_number(row.find('input.purchase_unit_cost_after_tax'), true);
+    if (isNaN(unit_inc)) {
+        unit_inc = 0;
+    }
+
+    var tax_rate = parseFloat(
+        row.find('select.purchase_line_tax_id').find(':selected').data('tax_amount')
+    );
+    if (isNaN(tax_rate)) {
+        tax_rate = 0;
+    }
+
+    var unit_before = shown_unit;
+    if (unit_inc > 0 && tax_rate > 0) {
+        var exact_net = __get_principle(unit_inc, tax_rate);
+        if (Math.abs(shown_unit - exact_net) < 0.02) {
+            unit_before = exact_net;
+        }
+    }
+
+    return unit_before * quantity;
+}
+
 function update_table_total() {
     var total_quantity = 0;
     var total_st_before_tax = 0;
@@ -967,17 +1054,33 @@ function update_table_total() {
     $('#purchase_entry_table tbody')
         .find('tr')
         .each(function() {
-            total_quantity += __read_number($(this).find('.purchase_quantity'), true);
-            total_st_before_tax += __read_number(
-                $(this).find('.row_subtotal_before_tax_hidden'),
+            var row = $(this);
+            total_quantity += __read_number(row.find('.purchase_quantity'), true);
+
+            var line_before_tax = purchase_line_total_before_tax(row);
+            total_st_before_tax += line_before_tax;
+            var shown_line_before_tax = round_purchase_money(line_before_tax);
+            row.find('.row_subtotal_before_tax').text(
+                __currency_trans_from_en(shown_line_before_tax, false, true)
+            );
+            __write_number(
+                row.find('input.row_subtotal_before_tax_hidden'),
+                shown_line_before_tax,
                 true
             );
-            total_subtotal += __read_number($(this).find('.row_subtotal_after_tax_hidden'), true);
+
+            total_subtotal += __read_number(row.find('.row_subtotal_after_tax_hidden'), true);
         });
+
+    total_st_before_tax = round_purchase_money(total_st_before_tax);
+    total_subtotal = round_purchase_money(total_subtotal);
+    var total_line_tax = round_purchase_money(total_subtotal - total_st_before_tax);
 
     $('#total_quantity').text(__number_f(total_quantity, false));
     $('#total_st_before_tax').text(__currency_trans_from_en(total_st_before_tax, true, true));
     __write_number($('input#st_before_tax_input'), total_st_before_tax, true);
+
+    $('#total_line_tax').text(__currency_trans_from_en(total_line_tax, true, true));
 
     $('#total_subtotal').text(__currency_trans_from_en(total_subtotal, true, true));
     __write_number($('input#total_subtotal_input'), total_subtotal, true);
@@ -993,11 +1096,17 @@ function update_grand_total() {
     var discount = __calculate_amount(discount_type, discount_amount, total_subtotal);
     $('#discount_calculated_amount').text(__currency_trans_from_en(discount, true, true));
 
-    //Calculate Tax
-    var tax_rate = parseFloat($('option:selected', $('#tax_id')).data('tax_amount'));
-    var tax = __calculate_amount('percentage', tax_rate, total_subtotal - discount);
-    __write_number($('input#tax_amount'), tax);
-    $('#tax_calculated_amount').text(__currency_trans_from_en(tax, true, true));
+    // Header purchase tax is not added again. Line tax is already inside the line total.
+    var tax = 0;
+    if ($('#tax_id').length) {
+        var tax_rate = parseFloat($('option:selected', $('#tax_id')).data('tax_amount'));
+        if (isNaN(tax_rate)) {
+            tax_rate = 0;
+        }
+        tax = __calculate_amount('percentage', tax_rate, total_subtotal - discount);
+        __write_number($('input#tax_amount'), tax);
+        $('#tax_calculated_amount').text(__currency_trans_from_en(tax, true, true));
+    }
 
     //Calculate shipping
     var shipping_charges = __read_number($('input#shipping_charges'), true);
@@ -1042,13 +1151,15 @@ function update_table_sr_number() {
         });
 }
 
-$(document).on('click', 'button#submit_purchase_form', function(e) {
+$(document).on('click', 'button#submit_purchase_form, button#save_and_add_purchase', function(e) {
     e.preventDefault();
+    $('#save_and_new').val($(this).is('#save_and_add_purchase') ? 1 : 0);
 
     //Check if product is present or not.
     if ($('table#purchase_entry_table tbody tr').length <= 0) {
         toastr.warning(LANG.no_products_added);
         $('input#search_product').select();
+        $('#save_and_new').val(0);
         return false;
     }
 
@@ -1131,8 +1242,10 @@ $(document).on('click', 'button#submit_purchase_form', function(e) {
     }
 
     if ($('form#add_purchase_form').valid()) {
-        $(this).attr('disabled', true);
+        $('#submit_purchase_form, #save_and_add_purchase').attr('disabled', true);
         $('form#add_purchase_form').submit();
+    } else {
+        $('#save_and_new').val(0);
     }
 });
 

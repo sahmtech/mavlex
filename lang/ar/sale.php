@@ -47,6 +47,8 @@ return [
     "payment_status" => "حالة الدفع",
     "status" => "الحالة",
     "total_amount" => "الإجمالي",
+    "total_exc_tax" => "الإجمالي غير شامل الضريبة",
+    "return_amount" => "المردود",
     "total_paid" => "المبلغ المدفوع",
     "total_remaining" => "المتبقي",
     "payment_info" => "معلومات الدفع",

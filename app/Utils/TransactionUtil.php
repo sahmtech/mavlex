@@ -567,7 +567,8 @@ class TransactionUtil extends Util
                 $uf_unit_price = $uf_data ? $this->num_uf($product['unit_price']) : $product['unit_price'];
                 $unit_price_before_discount = $uf_unit_price / $multiplier;
                 $unit_price = $unit_price_before_discount;
-                if (! empty($product['line_discount_type']) && $product['line_discount_amount']) {
+                $preserve_unit_price = ! empty($product['preserve_unit_price']);
+                if (! $preserve_unit_price && ! empty($product['line_discount_type']) && $product['line_discount_amount']) {
                     $discount_amount = $uf_data ? $this->num_uf($product['line_discount_amount']) : $product['line_discount_amount'];
                     if ($product['line_discount_type'] == 'fixed') {
 
@@ -762,7 +763,9 @@ class TransactionUtil extends Util
         //Calculate the percentage change in price.
         $combo_total_price = 0;
         foreach ($combo_items as $key => $value) {
-            $sell_price_inc_tax = Variation::findOrFail($value['variation_id'])->sell_price_inc_tax;
+            $variation = Variation::with(['product.product_tax.sub_taxes'])->findOrFail($value['variation_id']);
+            $combo_items[$key]['variation'] = $variation;
+            $sell_price_inc_tax = $variation->sell_price_inc_tax;
 
             $combo_items[$key]['unit_price_inc_tax'] = $sell_price_inc_tax;
             $combo_total_price += $value['quantity'] * $sell_price_inc_tax;
@@ -770,19 +773,21 @@ class TransactionUtil extends Util
         $change_percent = $this->get_percent($combo_total_price, $parent_sell_line->unit_price_inc_tax * $parent_sell_line->quantity);
 
         foreach ($combo_items as $value) {
-            $price = $this->calc_percentage($value['unit_price_inc_tax'], $change_percent, $value['unit_price_inc_tax']);
+            $inclusive = $this->calc_percentage($value['unit_price_inc_tax'], $change_percent, $value['unit_price_inc_tax']);
+            $parts = $this->splitInclusiveComboPrice($inclusive, $value['variation']->product);
 
             $combo_lines[] = new TransactionSellLine([
                 'product_id' => $value['product_id'],
                 'variation_id' => $value['variation_id'],
                 'quantity' => $value['quantity'],
-                'unit_price_before_discount' => $price,
-                'unit_price' => $price,
+                'unit_price_before_discount' => $parts['unit_price'],
+                'unit_price' => $parts['unit_price'],
                 'line_discount_type' => null,
                 'line_discount_amount' => 0,
-                'item_tax' => 0,
-                'tax_id' => null,
-                'unit_price_inc_tax' => $price,
+                'item_tax' => $parts['item_tax'],
+                'tobacco_tax' => $parts['tobacco_tax'],
+                'tax_id' => $parts['tax_id'],
+                'unit_price_inc_tax' => round((float) $inclusive, 4),
                 'sub_unit_id' => null,
                 'discount_id' => null,
                 'parent_sell_line_id' => $parent_sell_line->id,
@@ -3043,46 +3048,27 @@ class TransactionUtil extends Util
                 'T.is_tax_group'
             );
 
-        //Calculate purchase line taxes
-        $query2 = Transaction::where('transactions.business_id', $business_id)
-            ->leftjoin('purchase_lines as pl', 'transactions.id', '=', 'pl.transaction_id')
-            ->leftjoin('tax_rates as T', 'pl.tax_id', '=', 'T.id')
-            ->where('type', 'purchase')
-            ->whereNotNull('pl.tax_id')
-            ->select(
-                DB::raw('SUM( (pl.quantity - pl.quantity_returned) * pl.item_tax ) as product_tax'),
-                'T.name as tax_name',
-                'T.id as tax_id',
-                'T.is_tax_group'
-            );
-
-        //Check for permitted locations of a user
+        // Purchase tax in the tax report is the invoice-header amount stored on transactions.
         $permitted_locations = auth()->user()->permitted_locations();
         if ($permitted_locations != 'all') {
             $query1->whereIn('transactions.location_id', $permitted_locations);
-            $query2->whereIn('transactions.location_id', $permitted_locations);
         }
 
         if (! empty($start_date) && ! empty($end_date)) {
             $query1->whereBetween(DB::raw('date(transaction_date)'), [$start_date, $end_date]);
-            $query2->whereBetween(DB::raw('date(transaction_date)'), [$start_date, $end_date]);
         }
 
         if (! empty($location_id)) {
             $query1->where('transactions.location_id', $location_id);
-            $query2->where('transactions.location_id', $location_id);
         }
 
         if (! empty($contact_id)) {
             $query1->where('transactions.contact_id', $contact_id);
-            $query2->where('transactions.contact_id', $contact_id);
         }
 
         $transaction_tax_details = $query1->groupBy('T.id')
             ->get();
 
-        $product_tax_details = $query2->groupBy('T.id')
-            ->get();
         $tax_details = [];
         foreach ($transaction_tax_details as $transaction_tax) {
             $tax_details[$transaction_tax->tax_id]['tax_name'] = $transaction_tax->tax_name;
@@ -3094,20 +3080,6 @@ class TransactionUtil extends Util
             }
         }
 
-        foreach ($product_tax_details as $product_tax) {
-            if (! isset($tax_details[$product_tax->tax_id])) {
-                $tax_details[$product_tax->tax_id]['tax_name'] = $product_tax->tax_name;
-                $tax_details[$product_tax->tax_id]['tax_amount'] = $product_tax->product_tax;
-
-                $tax_details[$product_tax->tax_id]['is_tax_group'] = false;
-                if ($product_tax->is_tax_group == 1) {
-                    $tax_details[$product_tax->tax_id]['is_tax_group'] = true;
-                }
-            } else {
-                $tax_details[$product_tax->tax_id]['tax_amount'] += $product_tax->product_tax;
-            }
-        }
-
         //If group tax add group tax details
         foreach ($tax_details as $key => $value) {
             if ($value['is_tax_group']) {
@@ -3116,7 +3088,7 @@ class TransactionUtil extends Util
         }
 
         $output['tax_details'] = $tax_details;
-        $output['total_tax'] = $transaction_tax_details->sum('transaction_tax') + $product_tax_details->sum('product_tax');
+        $output['total_tax'] = $transaction_tax_details->sum('transaction_tax');
 
         return $output;
     }
@@ -3150,6 +3122,10 @@ class TransactionUtil extends Util
             ->leftjoin('tax_rates as T', 'tsl.tax_id', '=', 'T.id')
             ->where('type', 'sell')
             ->whereNotNull('tsl.tax_id')
+            ->where(function ($q) {
+                $q->whereNull('tsl.children_type')
+                    ->orWhere('tsl.children_type', '!=', 'combo');
+            })
             ->where('transactions.status', '=', 'final')
             ->select(
                 DB::raw('SUM( (tsl.quantity - tsl.quantity_returned) * tsl.item_tax ) as product_tax'),
@@ -6591,35 +6567,123 @@ class TransactionUtil extends Util
     }
 
     /**
-     * Put combo components back in stock for the returned parent quantity.
+     * إرجاع مكوّنات المجموعة بنفس كميات فاتورة البيع.
+     * سطر المردود نفسه هو اللي تظهر منه الحركة في المخزون.
      */
-    protected function increaseComboStockForSellReturn($sell_line, $location_id, $quantity_returned, $productUtil)
+    protected function increaseComboStockForSellReturn($sell_line, $sell_return, $quantity_returned, $productUtil, array $submitted_line_ids, array &$sell_return_lines_data)
     {
-        $parent_qty = (float) $sell_line->quantity;
+        $parent_qty = (float) $sell_line->getRawOriginal('quantity');
+        $quantity_returned = (float) $quantity_returned;
         if ($parent_qty <= 0 || $quantity_returned <= 0) {
             return;
         }
 
+        $location_id = $sell_return->location_id;
+        $submitted_line_ids = array_map('intval', $submitted_line_ids);
+
         $combo_children = TransactionSellLine::where('parent_sell_line_id', $sell_line->id)
             ->where('children_type', 'combo')
+            ->with('product')
             ->get();
 
-        foreach ($combo_children as $child) {
-            $child_qty = ((float) $child->quantity / $parent_qty) * (float) $quantity_returned;
-            if ($child_qty <= 0) {
+        if ($combo_children->isNotEmpty()) {
+            foreach ($combo_children as $child) {
+                if (in_array((int) $child->id, $submitted_line_ids, true)) {
+                    continue;
+                }
+
+                $sold = (float) $child->getRawOriginal('quantity');
+                $already = (float) $child->getRawOriginal('quantity_returned');
+                $restore = round(($sold / $parent_qty) * $quantity_returned, 4);
+                $remaining = round($sold - $already, 4);
+                if ($restore > $remaining) {
+                    $restore = $remaining;
+                }
+                if ($restore <= 0) {
+                    continue;
+                }
+
+                $child->quantity_returned = $already + $restore;
+                $child->save();
+
+                if (! empty($child->product) && $child->product->enable_stock) {
+                    $this->updateQuantitySoldFromSellLine($child, $already + $restore, $already, false);
+                    $productUtil->updateProductQuantity(
+                        $location_id,
+                        $child->product_id,
+                        $child->variation_id,
+                        $restore,
+                        0,
+                        null,
+                        false
+                    );
+                }
+
+                $sell_return_lines_data[] = $this->comboReturnLineData($sell_return->id, $child, $restore);
+            }
+
+            return;
+        }
+
+        $sell_line->loadMissing(['product', 'variations']);
+        if (empty($sell_line->product) || $sell_line->product->type != 'combo' || empty($sell_line->variations->combo_variations)) {
+            return;
+        }
+
+        $details = $productUtil->calculateComboDetails($location_id, $sell_line->variations->combo_variations);
+        foreach ($details as $detail) {
+            $restore = round((float) $detail['qty_required'] * $quantity_returned, 4);
+            if ($restore <= 0) {
                 continue;
             }
 
-            $productUtil->updateProductQuantity(
-                $location_id,
-                $child->product_id,
-                $child->variation_id,
-                $child_qty,
-                0,
-                null,
-                false
-            );
+            if (! empty($detail['enable_stock'])) {
+                $productUtil->updateProductQuantity(
+                    $location_id,
+                    $detail['product_id'],
+                    $detail['variation_id'],
+                    $restore,
+                    0,
+                    null,
+                    false
+                );
+            }
+
+            $sell_return_lines_data[] = [
+                'transaction_id' => $sell_return->id,
+                'product_id' => $detail['product_id'],
+                'variation_id' => $detail['variation_id'],
+                'quantity' => $restore,
+                'unit_price' => 0,
+                'item_tax' => 0,
+                'unit_price_inc_tax' => 0,
+                'tax_id' => null,
+                'unit_price_before_discount' => 0,
+                'parent_sell_line_id' => $sell_line->id,
+                'children_type' => 'combo',
+                'created_at' => \Carbon::now(),
+                'updated_at' => \Carbon::now(),
+            ];
         }
+    }
+
+    protected function comboReturnLineData($return_transaction_id, $child, $quantity)
+    {
+        return [
+            'transaction_id' => $return_transaction_id,
+            'product_id' => $child->product_id,
+            'variation_id' => $child->variation_id,
+            'quantity' => $quantity,
+            'unit_price' => $child->unit_price,
+            'item_tax' => $child->item_tax,
+            'unit_price_inc_tax' => $child->unit_price_inc_tax,
+            'tax_id' => $child->tax_id,
+            'unit_price_before_discount' => $child->unit_price_before_discount,
+            'parent_sell_line_id' => $child->id,
+            'children_type' => 'combo',
+            'created_at' => \Carbon::now(),
+            'updated_at' => \Carbon::now(),
+        ];
     }
 
     public function addSellReturn($input, $business_id, $user_id, $uf_number = true, $update_sell_lines = false)
@@ -6755,11 +6819,14 @@ class TransactionUtil extends Util
             }
         }
 
-        //Update payment status
-        $this->updatePaymentStatus($sell_return->id, $sell_return->final_total);
-
         $product_lines = $input['products'];
         $sell_return_lines_data = [];
+        $submitted_line_ids = [];
+        foreach ($product_lines as $product_line) {
+            if (! empty($product_line['sell_line_id'])) {
+                $submitted_line_ids[] = (int) $product_line['sell_line_id'];
+            }
+        }
 
         foreach ($product_lines as $product_line) {
 
@@ -6784,6 +6851,7 @@ class TransactionUtil extends Util
                     'tax_id' => ! empty($product_line['tax_id']) ? $product_line['tax_id'] : null,
                     'unit_price_before_discount' => $uf_number ? $this->num_uf($product_line['unit_price']) : $product_line['unit_price'],
                     'parent_sell_line_id' => $sell_line->id, // the parent sell line id 
+                    'children_type' => null,
                     'created_at' => \Carbon::now(),
                     'updated_at' => \Carbon::now(),
                 ];
@@ -6804,7 +6872,7 @@ class TransactionUtil extends Util
                     );
                 }
 
-                $this->increaseComboStockForSellReturn($sell_line, $sell_return->location_id, $quantity_returned, $productUtil);
+                $this->increaseComboStockForSellReturn($sell_line, $sell_return, $quantity_returned, $productUtil, $submitted_line_ids, $sell_return_lines_data);
             }
         }
 
@@ -6815,6 +6883,17 @@ class TransactionUtil extends Util
         $sell_return->final_total = $invoice_total['final_total'];
         $sell_return->save();
 
+        // مردود الكاشير يُرجع نقداً بالكامل. المبلغ هو الإجمالي المحفوظ
+        // حتى لا يبقى فرق هللة ويبين المردود مستحقاً.
+        if (! empty($input['payments']) && (float) $sell_return->final_total > 0) {
+            $this->createOrUpdatePaymentLines($sell_return, [[
+                'amount' => $sell_return->final_total,
+                'method' => 'cash',
+                'paid_on' => (string) $sell_return->transaction_date,
+            ]], $business_id, $user_id, false);
+        }
+
+        $this->updatePaymentStatus($sell_return->id, $sell_return->final_total);
 
         return $sell_return;
     }
@@ -7098,7 +7177,7 @@ class TransactionUtil extends Util
             ->whereBetween(DB::raw('transaction_date'), [$start_date, $end_date])
             ->select(
                 DB::raw('SUM(final_total) as total_sales'),
-                DB::raw('SUM(total_before_tax - shipping_charges - (SELECT SUM(item_tax*quantity) FROM transaction_sell_lines as tsl WHERE tsl.transaction_id=transactions.id) ) as total_sales_without_tax')
+                DB::raw('SUM(total_before_tax - shipping_charges - (SELECT SUM(item_tax*quantity) FROM transaction_sell_lines as tsl WHERE tsl.transaction_id=transactions.id AND (tsl.children_type IS NULL OR tsl.children_type != \'combo\')) ) as total_sales_without_tax')
             )
             ->first();
 

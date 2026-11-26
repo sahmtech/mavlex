@@ -134,6 +134,39 @@ class Product extends Model
     }
 
     /**
+     * Modifier sets assigned to this product, shaped for the connector API.
+     * Each set is a group (for example "إضافات") and each variation is one priced option.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function apiModifiers()
+    {
+        $sets = $this->relationLoaded('modifier_sets')
+            ? $this->modifier_sets
+            : $this->modifier_sets()->with('variations')->get();
+
+        return $sets->map(function ($set) {
+            $variations = $set->relationLoaded('variations')
+                ? $set->variations
+                : $set->variations()->get();
+
+            return [
+                'id' => $set->id,
+                'name' => $set->name,
+                'variations' => $variations->sortBy('id')->values()->map(function ($variation) use ($set) {
+                    return [
+                        'id' => $variation->id,
+                        'name' => $variation->name,
+                        'modifier_set_id' => $set->id,
+                        'default_sell_price' => $variation->default_sell_price,
+                        'sell_price_inc_tax' => $variation->sell_price_inc_tax,
+                    ];
+                })->all(),
+            ];
+        })->values()->all();
+    }
+
+    /**
      * Get the purchases associated with the product.
      */
     public function purchase_lines()

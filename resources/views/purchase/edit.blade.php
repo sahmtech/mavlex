@@ -107,20 +107,27 @@
 
             <div class="col-md-3">
                 <div class="form-group">
-                  <div class="multi-input">
-                    {!! Form::label('pay_term_number', __('contact.pay_term') . ':') !!} @show_tooltip(__('tooltip.pay_term'))
-                    <br/>
-                    {!! Form::number('pay_term_number', $purchase->pay_term_number, ['class' => 'form-control width-40 pull-left', 'min' => 0, 'placeholder' => __('contact.pay_term')]); !!}
+                    {!! Form::label('due_date', __('lang_v1.due_date') . ':') !!}
+                    <div class="input-group">
+                        <span class="input-group-addon">
+                            <i class="fa fa-calendar"></i>
+                        </span>
+                        @php
+                            $due_date_value = null;
+                            if (! is_null($purchase->pay_term_number) && $purchase->pay_term_number !== '' && ! empty($purchase->pay_term_type)) {
+                                $due_start = \Carbon::parse($purchase->transaction_date);
+                                $due_on = $purchase->pay_term_type == 'months'
+                                    ? $due_start->copy()->addMonths($purchase->pay_term_number)
+                                    : $due_start->copy()->addDays($purchase->pay_term_number);
+                                $due_date_value = @format_date($due_on->toDateTimeString());
+                            }
+                        @endphp
+                        {!! Form::text('due_date', $due_date_value, ['class' => 'form-control', 'id' => 'due_date', 'readonly']); !!}
+                    </div>
+                </div>
+            </div>
 
-                    {!! Form::select('pay_term_type', 
-                      ['months' => __('lang_v1.months'), 
-                        'days' => __('lang_v1.days')], 
-                        $purchase->pay_term_type, 
-                      ['class' => 'form-control width-60 pull-left','placeholder' => __('messages.please_select'), 'id' => 'pay_term_type']); !!}
-                  </div>
-              </div>
-          </div>
-
+            @if(!empty($common_settings['enable_document_in_purchase']))
             <div class="col-sm-3">
                 <div class="form-group">
                     {!! Form::label('document', __('purchase.attach_document') . ':') !!}
@@ -129,6 +136,7 @@
                     @includeIf('components.document_help_text')</p>
                 </div>
             </div>
+            @endif
         </div>
         <div class="row">
           @php
@@ -248,120 +256,58 @@
             <div class="col-sm-12">
               @include('purchase.partials.edit_purchase_entry_row')
 
-              <hr/>
-              <div class="pull-right col-md-5">
-                <table class="pull-right col-md-12">
-                  <tr>
-                    <th class="col-md-7 text-right">@lang( 'lang_v1.total_items' ):</th>
-                    <td class="col-md-5 text-left">
-                      <span id="total_quantity" class="display_currency" data-currency_symbol="false"></span>
-                    </td>
-                  </tr>
-                  <tr class="hide">
-                    <th class="col-md-7 text-right">@lang( 'purchase.total_before_tax' ):</th>
-                    <td class="col-md-5 text-left">
-                      <span id="total_st_before_tax" class="display_currency"></span>
-                      <input type="hidden" id="st_before_tax_input" value=0>
-                    </td>
-                  </tr>
-                  <tr>
-                    <th class="col-md-7 text-right">@lang( 'purchase.net_total_amount' ):</th>
-                    <td class="col-md-5 text-left">
-                      <span id="total_subtotal" class="display_currency">{{$purchase->total_before_tax/$purchase->exchange_rate}}</span>
-                      <!-- This is total before purchase tax-->
-                      <input type="hidden" id="total_subtotal_input" value="{{$purchase->total_before_tax/$purchase->exchange_rate}}" name="total_before_tax">
-                    </td>
-                  </tr>
-                </table>
-              </div>
-
             </div>
         </div>
     @endcomponent
 
+    @php
+        $show_purchase_shipping = !empty($common_settings['enable_shipping_in_purchase']);
+        $show_purchase_additional_expense = !empty($common_settings['enable_additional_expense_in_purchase']);
+    @endphp
     @component('components.widget', ['class' => 'box-primary'])
         <div class="row">
-            <div class="col-sm-12">
-                <table class="table">
-                  <tr>
-                    <td class="col-md-3">
-                      <div class="form-group">
-                        {!! Form::label('discount_type', __( 'purchase.discount_type' ) . ':') !!}
-                        {!! Form::select('discount_type', [ '' => __('lang_v1.none'), 'fixed' => __( 'lang_v1.fixed' ), 'percentage' => __( 'lang_v1.percentage' )], $purchase->discount_type, ['class' => 'form-control select2', 'placeholder' => __('messages.please_select')]); !!}
-                      </div>
-                    </td>
-                    <td class="col-md-3">
-                      <div class="form-group">
-                      {!! Form::label('discount_amount', __( 'purchase.discount_amount' ) . ':') !!}
-                      {!! Form::text('discount_amount', 
-
-                      ($purchase->discount_type == 'fixed' ? 
+            <div class="col-md-3">
+                <div class="form-group">
+                    {!! Form::label('discount_type', __( 'purchase.discount_type' ) . ':') !!}
+                    {!! Form::select('discount_type', [ '' => __('lang_v1.none'), 'fixed' => __( 'lang_v1.fixed' ), 'percentage' => __( 'lang_v1.percentage' )], $purchase->discount_type, ['class' => 'form-control select2', 'placeholder' => __('messages.please_select'), 'style' => 'width:100%']); !!}
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="form-group">
+                    {!! Form::label('discount_amount', __( 'purchase.discount_amount' ) . ':') !!}
+                    {!! Form::text('discount_amount',
+                      ($purchase->discount_type == 'fixed' ?
                         number_format($purchase->discount_amount/$purchase->exchange_rate, $currency_precision, $currency_details->decimal_separator, $currency_details->thousand_separator)
                       :
                         number_format($purchase->discount_amount, $currency_precision, $currency_details->decimal_separator, $currency_details->thousand_separator)
                       )
-                      , ['class' => 'form-control input_number']); !!}
-                      </div>
-                    </td>
-                    <td class="col-md-3">
-                      &nbsp;
-                    </td>
-                    <td class="col-md-3">
-                      <b>Discount:</b>(-) 
-                      <span id="discount_calculated_amount" class="display_currency">0</span>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td>
-                      <div class="form-group">
-                      {!! Form::label('tax_id', __( 'purchase.purchase_tax' ) . ':') !!}
-                      <select name="tax_id" id="tax_id" class="form-control select2" placeholder="'Please Select'">
-                        <option value="" data-tax_amount="0" selected>@lang('lang_v1.none')</option>
-                        @foreach($taxes as $tax)
-                          <option value="{{ $tax->id }}" @if($purchase->tax_id == $tax->id) {{'selected'}} @endif data-tax_amount="{{ $tax->amount }}"
-                          >
-                            {{ $tax->name }}
-                          </option>
-                        @endforeach
-                      </select>
-                      {!! Form::hidden('tax_amount', $purchase->tax_amount, ['id' => 'tax_amount']); !!}
-                      </div>
-                    </td>
-                    <td>&nbsp;</td>
-                    <td>&nbsp;</td>
-                    <td>
-                      <b>@lang( 'purchase.purchase_tax' ):</b>(+) 
-                      <span id="tax_calculated_amount" class="display_currency">0</span>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td colspan="4">
-                      <div class="form-group">
-                        {!! Form::label('additional_notes',__('purchase.additional_notes')) !!}
-                        {!! Form::textarea('additional_notes', $purchase->additional_notes, ['class' => 'form-control', 'rows' => 3]); !!}
-                      </div>
-                    </td>
-                  </tr>
-
-                </table>
+                    , ['class' => 'form-control input_number']); !!}
+                </div>
             </div>
+            @if($show_purchase_shipping)
+            <div class="col-md-3">
+                <div class="form-group">
+                    {!! Form::label('shipping_details', __( 'purchase.shipping_details' ) . ':') !!}
+                    {!! Form::text('shipping_details', $purchase->shipping_details, ['class' => 'form-control']); !!}
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="form-group">
+                    {!! Form::label('shipping_charges','(+) ' . __( 'purchase.additional_shipping_charges') . ':') !!}
+                    {!! Form::text('shipping_charges', number_format($purchase->shipping_charges/$purchase->exchange_rate, $currency_precision, $currency_details->decimal_separator, $currency_details->thousand_separator), ['class' => 'form-control input_number']); !!}
+                </div>
+            </div>
+            @else
+            <input type="hidden" name="shipping_details" value="{{ $purchase->shipping_details }}">
+            <input type="hidden" name="shipping_charges" id="shipping_charges" value="{{ number_format($purchase->shipping_charges/$purchase->exchange_rate, $currency_precision, $currency_details->decimal_separator, $currency_details->thousand_separator) }}">
+            <input type="hidden" name="shipping_custom_field_1" value="{{ $purchase->shipping_custom_field_1 }}">
+            <input type="hidden" name="shipping_custom_field_2" value="{{ $purchase->shipping_custom_field_2 }}">
+            <input type="hidden" name="shipping_custom_field_3" value="{{ $purchase->shipping_custom_field_3 }}">
+            <input type="hidden" name="shipping_custom_field_4" value="{{ $purchase->shipping_custom_field_4 }}">
+            <input type="hidden" name="shipping_custom_field_5" value="{{ $purchase->shipping_custom_field_5 }}">
+            @endif
         </div>
-    @endcomponent
-    @component('components.widget', ['class' => 'box-primary'])
-    <div class="row">
-      <div class="col-md-4">
-        <div class="form-group">
-        {!! Form::label('shipping_details', __( 'purchase.shipping_details' ) . ':') !!}
-        {!! Form::text('shipping_details', $purchase->shipping_details, ['class' => 'form-control']); !!}
-        </div>
-      </div>
-      <div class="col-md-4 col-md-offset-4">
-        <div class="form-group">
-          {!! Form::label('shipping_charges','(+) ' . __( 'purchase.additional_shipping_charges') . ':') !!}
-          {!! Form::text('shipping_charges', number_format($purchase->shipping_charges/$purchase->exchange_rate, $currency_precision, $currency_details->decimal_separator, $currency_details->thousand_separator), ['class' => 'form-control input_number']); !!}
-          </div>
-      </div>
-    </div>
+    @if($show_purchase_shipping)
     <div class="row">
           @php
             $shipping_custom_label_1 = !empty($custom_labels['purchase_shipping']['custom_field_1']) ? $custom_labels['purchase_shipping']['custom_field_1'] : '';
@@ -461,15 +407,19 @@
             </div>
         @endif
         </div>
+    @endif
 
+    @if($show_purchase_additional_expense)
     <div class="row">
       <div class="col-md-12 text-center">
         <button type="button" class="tw-dw-btn tw-dw-btn-primary tw-text-white tw-dw-btn-sm" id="toggle_additional_expense"> <i class="fas fa-plus"></i> @lang('lang_v1.add_additional_expenses') <i class="fas fa-chevron-down"></i></button>
       </div>
-      <div class="col-md-8 col-md-offset-4" id="additional_expenses_div">
-        <table class="table table-condensed">
+      <div class="col-md-12" id="additional_expenses_div">
+        <table class="table table-condensed" style="width: 100%;">
           <thead>
             <tr>
+              <th>@lang('lang_v1.additional_expense_name')</th>
+              <th>@lang('sale.amount')</th>
               <th>@lang('lang_v1.additional_expense_name')</th>
               <th>@lang('sale.amount')</th>
             </tr>
@@ -482,8 +432,6 @@
               <td>
                 {!! Form::text('additional_expense_value_1', number_format($purchase->additional_expense_value_1/$purchase->exchange_rate, $currency_precision, $currency_details->decimal_separator, $currency_details->thousand_separator), ['class' => 'form-control input_number', 'id' => 'additional_expense_value_1']); !!}
               </td>
-            </tr>
-            <tr>
               <td>
                 {!! Form::text('additional_expense_key_2', $purchase->additional_expense_key_2, ['class' => 'form-control', 'id' => 'additional_expense_key_2']); !!}
               </td>
@@ -498,8 +446,6 @@
               <td>
                 {!! Form::text('additional_expense_value_3', number_format($purchase->additional_expense_value_3/$purchase->exchange_rate, $currency_precision, $currency_details->decimal_separator, $currency_details->thousand_separator), ['class' => 'form-control input_number', 'id' => 'additional_expense_value_3']); !!}
               </td>
-            </tr>
-            <tr>
               <td>
                 {!! Form::text('additional_expense_key_4', $purchase->additional_expense_key_4, ['class' => 'form-control', 'id' => 'additional_expense_key_4']); !!}
               </td>
@@ -511,11 +457,63 @@
         </table>
       </div>
     </div>
+    @else
+      @php
+        $additional_expense_number_format = function ($amount) use ($purchase, $currency_precision, $currency_details) {
+            return number_format($amount / $purchase->exchange_rate, $currency_precision, $currency_details->decimal_separator, $currency_details->thousand_separator);
+        };
+      @endphp
+      <input type="hidden" name="additional_expense_key_1" id="additional_expense_key_1" value="{{ $purchase->additional_expense_key_1 }}">
+      <input type="hidden" name="additional_expense_value_1" id="additional_expense_value_1" value="{{ $additional_expense_number_format($purchase->additional_expense_value_1) }}">
+      <input type="hidden" name="additional_expense_key_2" id="additional_expense_key_2" value="{{ $purchase->additional_expense_key_2 }}">
+      <input type="hidden" name="additional_expense_value_2" id="additional_expense_value_2" value="{{ $additional_expense_number_format($purchase->additional_expense_value_2) }}">
+      <input type="hidden" name="additional_expense_key_3" id="additional_expense_key_3" value="{{ $purchase->additional_expense_key_3 }}">
+      <input type="hidden" name="additional_expense_value_3" id="additional_expense_value_3" value="{{ $additional_expense_number_format($purchase->additional_expense_value_3) }}">
+      <input type="hidden" name="additional_expense_key_4" id="additional_expense_key_4" value="{{ $purchase->additional_expense_key_4 }}">
+      <input type="hidden" name="additional_expense_value_4" id="additional_expense_value_4" value="{{ $additional_expense_number_format($purchase->additional_expense_value_4) }}">
+    @endif
     <div class="row">
-    <div class="col-md-12 text-right">
-      {!! Form::hidden('final_total', $purchase->final_total , ['id' => 'grand_total_hidden']); !!}
-      <b>@lang('purchase.purchase_total'): </b><span id="grand_total" class="display_currency" data-currency_symbol='true'>{{$purchase->final_total}}</span>
+      <div class="col-md-12">
+        <div class="form-group" style="margin-bottom: 8px;">
+          {!! Form::label('additional_notes',__('purchase.additional_notes')) !!}
+          {!! Form::textarea('additional_notes', $purchase->additional_notes, ['class' => 'form-control', 'rows' => 1]); !!}
+        </div>
+      </div>
     </div>
+    <div class="purchase-line-totals">
+      <table style="width: 100%;">
+        <tr>
+          <td style="width: 33%; padding: 4px 8px;">
+            <strong>@lang( 'purchase.discount' ):</strong>(-)
+            <span id="discount_calculated_amount" class="display_currency">0</span>
+          </td>
+          <td style="width: 33%; padding: 4px 8px;">
+            <strong>@lang('lang_v1.total_items'):</strong>
+            <span id="total_quantity" class="display_currency" data-currency_symbol="false"></span>
+          </td>
+          <td style="width: 34%; padding: 4px 8px;">
+            <strong>@lang('purchase.total_before_tax'):</strong>
+            <span id="total_st_before_tax" class="display_currency"></span>
+            <input type="hidden" id="st_before_tax_input" value="0" name="total_before_tax">
+          </td>
+        </tr>
+        <tr>
+          <td style="padding: 4px 8px;">
+            <strong>@lang('lang_v1.total_tax'):</strong>
+            <span id="total_line_tax" class="display_currency"></span>
+          </td>
+          <td style="padding: 4px 8px;">
+            <strong>@lang('purchase.total_after_tax'):</strong>
+            <span id="total_subtotal" class="display_currency">{{$purchase->total_before_tax/$purchase->exchange_rate}}</span>
+            <input type="hidden" id="total_subtotal_input" value="{{$purchase->total_before_tax/$purchase->exchange_rate}}">
+          </td>
+          <td style="padding: 4px 8px;">
+            {!! Form::hidden('final_total', $purchase->final_total , ['id' => 'grand_total_hidden']); !!}
+            <strong>@lang('purchase.purchase_total'):</strong>
+            <span id="grand_total" class="display_currency" data-currency_symbol='true'>{{$purchase->final_total}}</span>
+          </td>
+        </tr>
+      </table>
     </div>
     @endcomponent
   

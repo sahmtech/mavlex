@@ -738,7 +738,9 @@ class ReportController extends Controller
 
         if ($request->ajax()) {
             $business_id = $request->session()->get('user.business_id');
-            $taxes = TaxRate::where('business_id', $business_id)->get();
+            $taxes = TaxRate::where('business_id', $business_id)
+                ->where('is_tax_group', 0)
+                ->get();
             $type = $request->input('type');
 
             $payment_types = $this->transactionUtil->payment_types(null, true, $business_id);
@@ -757,6 +759,8 @@ class ReportController extends Controller
                     'transactions.total_before_tax',
                     'transactions.tax_id',
                     'transactions.tax_amount',
+                    'transactions.tax2_id',
+                    'transactions.tax2_amount',
                     'transactions.id',
                     'transactions.type',
                     'transactions.discount_type',
@@ -772,7 +776,13 @@ class ReportController extends Controller
                     })
                     ->with(['sell_lines' => function ($q) {
                         $q->whereNotNull('transaction_sell_lines.tax_id');
-                    }, 'sell_lines.line_tax']);
+                    }, 'sell_lines.line_tax'])
+                    ->selectSub(function ($query) {
+                        $query->from('transactions as sell_returns')
+                            ->selectRaw('COALESCE(SUM(sell_returns.total_before_tax), 0)')
+                            ->whereColumn('sell_returns.return_parent_id', 'transactions.id')
+                            ->where('sell_returns.type', 'sell_return');
+                    }, 'return_before_tax');
             }
             if ($type == 'purchase') {
                 $sells->where('transactions.type', 'purchase')
@@ -781,15 +791,19 @@ class ReportController extends Controller
                         $query->whereHas('purchase_lines', function ($q) {
                             $q->whereNotNull('purchase_lines.tax_id');
                         })->orWhereNotNull('transactions.tax_id');
-                    })
-                    ->with(['purchase_lines' => function ($q) {
-                        $q->whereNotNull('purchase_lines.tax_id');
-                    }, 'purchase_lines.line_tax']);
+                    });
             }
 
             if ($type == 'expense') {
                 $sells->where('transactions.type', 'expense')
                     ->whereNotNull('transactions.tax_id');
+            }
+
+            if ($type == 'compound') {
+                $sells->where('transactions.type', 'sell')
+                    ->where('transactions.status', 'final')
+                    ->where('transactions.tax2_id', $request->input('tax_id'))
+                    ->where('transactions.tax2_amount', '!=', 0);
             }
 
             $permitted_locations = auth()->user()->permitted_locations();
@@ -819,6 +833,18 @@ class ReportController extends Controller
             }
             $datatable = Datatables::of($sells);
             $raw_cols = ['total_before_tax', 'discount_amount', 'contact_name', 'payment_methods'];
+            if ($type == 'sell') {
+                $raw_cols[] = 'return_before_tax';
+                $datatable->editColumn('return_before_tax', function ($row) {
+                    $amount = (float) ($row->return_before_tax ?? 0);
+                    if ($amount <= 0) {
+                        return '';
+                    }
+
+                    return '<span class="return_before_tax" data-orig-value="' . $amount . '">' .
+                        $this->transactionUtil->num_f($amount, true) . '</span>';
+                });
+            }
             $group_taxes_array = TaxRate::groupTaxes($business_id);
             $group_taxes = [];
             foreach ($group_taxes_array as $group_tax) {
@@ -826,6 +852,12 @@ class ReportController extends Controller
                     $group_taxes[$group_tax->id]['sub_taxes'][$sub_tax->id] = $sub_tax;
                 }
             }
+            if ($type == 'compound') {
+                $raw_cols[] = 'compound_tax_amount';
+                $datatable->addColumn('compound_tax_amount', function ($row) {
+                    return '<span class="display_currency compound_tax_amount" data-currency_symbol="true" data-orig-value="' . $row->tax2_amount . '">' . $row->tax2_amount . '</span>';
+                });
+            } else {
             foreach ($taxes as $tax) {
                 $col = 'tax_' . $tax['id'];
                 $raw_cols[] = $col;
@@ -879,23 +911,16 @@ if ($type == 'sell') {
     }
 
                     } elseif ($type == 'purchase') {
-                        foreach ($row->purchase_lines as $purchase_line) {
-                            if ($purchase_line->tax_id == $tax['id']) {
-                                $tax_amount += ($purchase_line->item_tax * ($purchase_line->quantity - $purchase_line->quantity_returned));
-                            }
+                        if ($row->tax_id == $tax['id']) {
+                            $tax_amount += $row->tax_amount;
+                        }
 
-                            //break group tax
-                            if (!empty($purchase_line->line_tax) && $purchase_line->line_tax->is_tax_group == 1 && array_key_exists($tax['id'], $group_taxes[$purchase_line->tax_id]['sub_taxes'])) {
-                                $group_tax_details = $this->transactionUtil->groupTaxDetails($purchase_line->line_tax, $purchase_line->item_tax);
-
-                                $sub_tax_share = 0;
-                                foreach ($group_tax_details as $sub_tax_details) {
-                                    if ($sub_tax_details['id'] == $tax['id']) {
-                                        $sub_tax_share = $sub_tax_details['calculated_tax'];
-                                    }
+                        if (! empty($row->tax_id) && isset($group_taxes[$row->tax_id]['sub_taxes'][$tax['id']])) {
+                            $group_tax_details = $this->transactionUtil->groupTaxDetails($row->tax_id, $row->tax_amount);
+                            foreach ($group_tax_details as $sub_tax_details) {
+                                if ($sub_tax_details['id'] == $tax['id']) {
+                                    $tax_amount += $sub_tax_details['calculated_tax'];
                                 }
-
-                                $tax_amount += ($sub_tax_share * ($purchase_line->quantity - $purchase_line->quantity_returned));
                             }
                         }
                     }
@@ -907,6 +932,7 @@ if ($type == 'sell') {
                         ? '<span class="display_currency ' . $col . '" data-currency_symbol="true" data-orig-value="' . $tax_amount . '">' . $tax_amount . '</span>'
                         : '';
                 });
+            }
             }
 
             $datatable->editColumn(
@@ -973,36 +999,105 @@ if ($type == 'sell') {
 
             $input_tax_details = $this->transactionUtil->getInputTax($business_id, $start_date, $end_date, $location_id, $contact_id);
 
-            $output_tax_details = $this->transactionUtil->getOutputTax($business_id, $start_date, $end_date, $location_id, $contact_id);
-
             $expense_tax_details = $this->transactionUtil->getExpenseTax($business_id, $start_date, $end_date, $location_id, $contact_id);
 
-            $module_output_taxes = $this->moduleUtil->getModuleData('getModuleOutputTax', ['start_date' => $start_date, 'end_date' => $end_date]);
+            $sales_tax_query = Transaction::where('transactions.business_id', $business_id)
+                ->where('transactions.status', 'final')
+                ->whereIn('transactions.type', ['sell', 'sell_return']);
 
-            $total_module_output_tax = 0;
-            foreach ($module_output_taxes as $key => $module_output_tax) {
-                $total_module_output_tax += $module_output_tax;
+            $permitted_locations = auth()->user()->permitted_locations();
+            if ($permitted_locations != 'all') {
+                $sales_tax_query->whereIn('transactions.location_id', $permitted_locations);
+            }
+            if (! empty($start_date) && ! empty($end_date)) {
+                $sales_tax_query->whereDate('transactions.transaction_date', '>=', $start_date)
+                    ->whereDate('transactions.transaction_date', '<=', $end_date);
+            }
+            if (! empty($location_id)) {
+                $sales_tax_query->where('transactions.location_id', $location_id);
+            }
+            if (! empty($contact_id)) {
+                $sales_tax_query->where('transactions.contact_id', $contact_id);
             }
 
-            $total_output_tax = $output_tax_details['total_tax'] + $total_module_output_tax;
+            $sales_lines = TransactionSellLine::join('transactions', 'transactions.id', '=', 'transaction_sell_lines.transaction_id')
+                ->where('transactions.business_id', $business_id)
+                ->where('transactions.status', 'final')
+                ->where('transactions.type', 'sell')
+                ->whereNotNull('transaction_sell_lines.tax_id')
+                ->select(
+                    'transaction_sell_lines.id',
+                    'transaction_sell_lines.transaction_id',
+                    'transaction_sell_lines.item_tax',
+                    'transaction_sell_lines.quantity'
+                );
 
-            $tax_diff = $total_output_tax - $input_tax_details['total_tax'] - $expense_tax_details['total_tax'];
+            if ($permitted_locations != 'all') {
+                $sales_lines->whereIn('transactions.location_id', $permitted_locations);
+            }
+            if (! empty($start_date) && ! empty($end_date)) {
+                $sales_lines->whereDate('transactions.transaction_date', '>=', $start_date)
+                    ->whereDate('transactions.transaction_date', '<=', $end_date);
+            }
+            if (! empty($location_id)) {
+                $sales_lines->where('transactions.location_id', $location_id);
+            }
+            if (! empty($contact_id)) {
+                $sales_lines->where('transactions.contact_id', $contact_id);
+            }
+
+            $sales_lines = $sales_lines->get();
+            $returned_by_parent = collect();
+            if ($sales_lines->isNotEmpty()) {
+                $returned_by_parent = TransactionSellLine::whereIn('parent_sell_line_id', $sales_lines->pluck('id'))
+                    ->select('parent_sell_line_id', DB::raw('SUM(quantity) as returned_qty'))
+                    ->groupBy('parent_sell_line_id')
+                    ->pluck('returned_qty', 'parent_sell_line_id');
+            }
+
+            $output_tax_by_invoice = [];
+            foreach ($sales_lines as $line) {
+                $net_qty = $line->quantity - ($returned_by_parent[$line->id] ?? 0);
+                $output_tax_by_invoice[$line->transaction_id] = ($output_tax_by_invoice[$line->transaction_id] ?? 0) + ($line->item_tax * $net_qty);
+            }
+            $output_tax = 0;
+            foreach ($output_tax_by_invoice as $invoice_tax) {
+                if ($invoice_tax > 0) {
+                    $output_tax += $invoice_tax;
+                }
+            }
+
+            $compound_tax = (clone $sales_tax_query)
+                ->selectRaw("SUM(IF(transactions.type='sell', COALESCE(transactions.tax2_amount, 0), -1 * COALESCE(transactions.tax2_amount, 0))) as total")
+                ->value('total');
 
             return [
-                'tax_diff' => $tax_diff,
+                'output_tax' => $output_tax ?? 0,
+                'input_tax' => $input_tax_details['total_tax'] ?? 0,
+                'expense_tax' => $expense_tax_details['total_tax'] ?? 0,
+                'compound_tax' => $compound_tax ?? 0,
             ];
         }
 
         $business_locations = BusinessLocation::forDropdown($business_id, true);
 
-        $taxes = TaxRate::forBusiness($business_id);
+        $taxes = TaxRate::where('business_id', $business_id)
+            ->where('is_tax_group', 0)
+            ->get(['id', 'name', 'amount'])
+            ->toArray();
+
+        $compound_taxes = TaxRate::where('business_id', $business_id)
+            ->where('is_tax_group', 0)
+            ->whereNotNull('min_amount')
+            ->orderBy('name')
+            ->get(['id', 'name']);
 
         $tax_report_tabs = $this->moduleUtil->getModuleData('getTaxReportViewTabs');
 
         $contact_dropdown = Contact::contactDropdown($business_id, false, false);
 
         return view('report.tax_report')
-            ->with(compact('business_locations', 'taxes', 'tax_report_tabs', 'contact_dropdown'));
+            ->with(compact('business_locations', 'taxes', 'tax_report_tabs', 'contact_dropdown', 'compound_taxes'));
     }
 
     /**

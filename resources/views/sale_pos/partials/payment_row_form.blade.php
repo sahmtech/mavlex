@@ -5,9 +5,13 @@
 		if(!empty($accounts)){
 			$col_class = 'col-md-4';
 		}
+		$main_col_class = !empty($inline_payment_fields) ? 'col-md-4' : $col_class;
+		if (!empty($inline_payment_fields) && !empty($show_remaining_beside_amount)) {
+			$main_col_class = 'col-md-3';
+		}
 		$readonly = $payment_line['method'] == 'advance' ? true : false;
 	@endphp
-	<div class="{{$col_class}} @if(!empty($sell_create_fields)) sell-pay-amount @endif">
+	<div class="{{$main_col_class}} @if(!empty($sell_create_fields)) sell-pay-amount @endif">
 		<div class="form-group">
 			{!! Form::label("amount_$row_index" ,__('sale.amount') . ':*') !!}
 			<div class="input-group">
@@ -18,8 +22,16 @@
 			</div>
 		</div>
 	</div>
+	@if(!empty($show_remaining_beside_amount))
+	<div class="{{$main_col_class}}">
+		<div class="form-group">
+			<label>@lang('lang_v1.summary_amount_remaining'):</label>
+			<div class="form-control" id="payment_due" style="background:#f4f4f4;">0.00</div>
+		</div>
+	</div>
+	@endif
 	@if(!empty($show_date))
-	<div class="{{$col_class}} @if(!empty($sell_create_fields)) sell-pay-date @endif">
+	<div class="{{$main_col_class}} @if(!empty($sell_create_fields)) sell-pay-date @endif">
 		<div class="form-group">
 			{!! Form::label("paid_on_$row_index" , __('lang_v1.paid_on') . ':*') !!}
 			<div class="input-group">
@@ -31,7 +43,7 @@
 		</div>
 	</div>
 	@endif
-	<div class="{{$col_class}} @if(!empty($sell_create_fields)) sell-pay-method @endif">
+	<div class="{{$main_col_class}} @if(!empty($sell_create_fields)) sell-pay-method @endif">
 		<div class="form-group">
 			{!! Form::label("method_$row_index" , __('lang_v1.payment_method') . ':*') !!}
 			<div class="input-group">
@@ -133,7 +145,7 @@
 		</div>
 	@endif
 	<div class="clearfix"></div>
-		@include('sale_pos.partials.payment_type_details')
+		@include('sale_pos.partials.payment_type_details', ['hide_extra_payment_fields' => !empty($hide_extra_payment_fields)])
 	<div class="col-md-12 @if(!empty($sell_create_fields)) sell-pay-note @endif">
 		<div class="form-group">
 			{!! Form::label("note_$row_index", __('sale.payment_note') . ':') !!}

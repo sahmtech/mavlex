@@ -341,9 +341,10 @@ class ProductSellController extends ApiController
      */
     private function __getProducts($business_id, $filters = [], $search = [], $pagination = false, $order_by = null, $order_direction = null)
     {
-        $query = Product::select('products.*')->where('products.business_id', $business_id);
+        $query = Product::select('products.*')->where('products.business_id', $business_id)
+            ->where('products.type', '!=', 'modifier');
 
-        $with = ['product_variations.variations.variation_location_details', 'brand', 'unit', 'category', 'sub_category', 'product_tax', 'product_variations.variations.media', 'product_locations'];
+        $with = ['product_variations.variations.variation_location_details', 'brand', 'unit', 'category', 'sub_category', 'product_tax', 'product_variations.variations.media', 'product_locations', 'modifier_sets.variations'];
 
         if (! empty($filters['category_id'])) {
             $category_ids = explode(',', $filters['category_id']);
