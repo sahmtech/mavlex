@@ -29,4 +29,13 @@ class CashRegister extends Model
     {
         return $this->hasMany(\App\CashRegisterTransaction::class);
     }
+
+    /**
+     * Shift open datetime. Falls back to the first linked sale when the
+     * register itself was saved without an open time.
+     */
+    public static function openTimeExpression()
+    {
+        return "COALESCE(cash_registers.created_at, (SELECT MIN(t.transaction_date) FROM cash_register_transactions crt INNER JOIN transactions t ON t.id = crt.transaction_id WHERE crt.cash_register_id = cash_registers.id AND t.transaction_date IS NOT NULL))";
+    }
 }

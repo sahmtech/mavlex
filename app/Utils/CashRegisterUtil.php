@@ -251,7 +251,7 @@ class CashRegisterUtil extends Util
         }
 
         $register_details = $query->select(
-            'cash_registers.created_at as open_time',
+            DB::raw(\App\CashRegister::openTimeExpression().' as open_time'),
             'cash_registers.closed_at as closed_at',
             'cash_registers.user_id',
             'cash_registers.closing_note',

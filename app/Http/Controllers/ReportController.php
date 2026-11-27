@@ -892,10 +892,16 @@ $is_vat_current_col = ((float)$tax['amount'] == 15);
 
 if ($type == 'sell') {
     foreach ($row->sell_lines as $sell_line) {
-        $quantity = $sell_line->quantity - $sell_line->quantity_returned;
+        if (in_array($sell_line->children_type, ['combo', 'modifier'], true)) {
+            continue;
+        }
+
+        $returned_qty = (float) ($sell_line->getRawOriginal('quantity_returned') ?? 0);
+        $quantity = $sell_line->quantity - $returned_qty;
         
         if ($is_vat_current_col) {
-            $tax_amount += ($sell_line->item_tax * $quantity);
+            $vat_per_unit = (float) $sell_line->item_tax - (float) ($sell_line->tobacco_tax ?? 0);
+            $tax_amount += ($vat_per_unit * $quantity);
         } else {
             $tax_amount += (($sell_line->tobacco_tax ?? 0) * $quantity);
         }
@@ -1025,11 +1031,17 @@ if ($type == 'sell') {
                 ->where('transactions.status', 'final')
                 ->where('transactions.type', 'sell')
                 ->whereNotNull('transaction_sell_lines.tax_id')
+                ->where(function ($query) {
+                    $query->whereNull('transaction_sell_lines.children_type')
+                        ->orWhereNotIn('transaction_sell_lines.children_type', ['combo', 'modifier']);
+                })
                 ->select(
                     'transaction_sell_lines.id',
                     'transaction_sell_lines.transaction_id',
                     'transaction_sell_lines.item_tax',
-                    'transaction_sell_lines.quantity'
+                    'transaction_sell_lines.tobacco_tax',
+                    'transaction_sell_lines.quantity',
+                    'transaction_sell_lines.quantity_returned'
                 );
 
             if ($permitted_locations != 'all') {
@@ -1047,18 +1059,12 @@ if ($type == 'sell') {
             }
 
             $sales_lines = $sales_lines->get();
-            $returned_by_parent = collect();
-            if ($sales_lines->isNotEmpty()) {
-                $returned_by_parent = TransactionSellLine::whereIn('parent_sell_line_id', $sales_lines->pluck('id'))
-                    ->select('parent_sell_line_id', DB::raw('SUM(quantity) as returned_qty'))
-                    ->groupBy('parent_sell_line_id')
-                    ->pluck('returned_qty', 'parent_sell_line_id');
-            }
 
             $output_tax_by_invoice = [];
             foreach ($sales_lines as $line) {
-                $net_qty = $line->quantity - ($returned_by_parent[$line->id] ?? 0);
-                $output_tax_by_invoice[$line->transaction_id] = ($output_tax_by_invoice[$line->transaction_id] ?? 0) + ($line->item_tax * $net_qty);
+                $net_qty = (float) $line->quantity - (float) ($line->getRawOriginal('quantity_returned') ?? 0);
+                $vat_per_unit = (float) $line->item_tax - (float) ($line->tobacco_tax ?? 0);
+                $output_tax_by_invoice[$line->transaction_id] = ($output_tax_by_invoice[$line->transaction_id] ?? 0) + ($vat_per_unit * $net_qty);
             }
             $output_tax = 0;
             foreach ($output_tax_by_invoice as $invoice_tax) {
@@ -1318,8 +1324,15 @@ if ($type == 'sell') {
                         return '';
                     }
                 })
-                ->editColumn('created_at', function ($row) {
-                    return $this->productUtil->format_date($row->created_at, true);
+                ->editColumn('register_open_time', function ($row) {
+                    return $this->productUtil->format_date($row->register_open_time, true);
+                })
+                ->orderColumn('register_open_time', function ($query, $order) {
+                    $direction = strtolower($order) === 'asc' ? 'asc' : 'desc';
+                    $openTime = \App\CashRegister::openTimeExpression();
+                    $query->orderByRaw("({$openTime}) IS NULL ASC")
+                        ->orderByRaw("({$openTime}) {$direction}")
+                        ->orderBy('cash_registers.id', $direction);
                 })
                 ->addColumn('total', function ($row) {
                     $total = $row->total_card_payment + $row->total_cheque_payment + $row->total_cash_payment + $row->total_bank_transfer_payment + $row->total_other_payment + $row->total_advance_payment + $row->total_custom_pay_1 + $row->total_custom_pay_2 + $row->total_custom_pay_3 + $row->total_custom_pay_4 + $row->total_custom_pay_5 + $row->total_custom_pay_6 + $row->total_custom_pay_7;
@@ -1340,8 +1353,19 @@ if ($type == 'sell') {
         $users = User::forDropdown($business_id, false);
         $payment_types = $this->transactionUtil->payment_types(null, true, $business_id);
 
+        $business = \App\Business::find($business_id);
+        $custom_labels = ! empty($business->custom_labels) ? json_decode($business->custom_labels, true) : [];
+        $named_custom_payments = [];
+        for ($i = 1; $i <= 7; $i++) {
+            $key = 'custom_pay_'.$i;
+            $label = trim((string) ($custom_labels['payments'][$key] ?? ''));
+            if ($label !== '') {
+                $named_custom_payments[$key] = $label;
+            }
+        }
+
         return view('report.register_report')
-            ->with(compact('users', 'payment_types'));
+            ->with(compact('users', 'payment_types', 'named_custom_payments'));
     }
 
     /**

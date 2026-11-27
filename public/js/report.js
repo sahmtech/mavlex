@@ -297,27 +297,30 @@ $(document).ready(function () {
         scrollCollapse: true,
         fixedHeader: false,
         ajax: '/reports/register-report',
-        columns: [
-            { data: 'created_at', name: 'created_at' },
-            { data: 'closed_at', name: 'closed_at' },
-            { data: 'location_name', name: 'bl.name' },
-            { data: 'user_name', name: 'user_name' },
-            { data: 'total_card_payment', name: 'total_card_payment', searchable: false },
-            { data: 'total_cheque_payment', name: 'total_cheque_payment', searchable: false },
-            { data: 'total_cash_payment', name: 'total_cash_payment', searchable: false },
-            { data: 'total_bank_transfer_payment', name: 'total_bank_transfer_payment', searchable: false },
-            { data: 'total_advance_payment', name: 'total_advance_payment', searchable: false },
-            { data: 'total_custom_pay_1', name: 'total_custom_pay_1', searchable: false },
-            { data: 'total_custom_pay_2', name: 'total_custom_pay_2', searchable: false },
-            { data: 'total_custom_pay_3', name: 'total_custom_pay_3', searchable: false },
-            { data: 'total_custom_pay_4', name: 'total_custom_pay_4', searchable: false },
-            { data: 'total_custom_pay_5', name: 'total_custom_pay_5', searchable: false },
-            { data: 'total_custom_pay_6', name: 'total_custom_pay_6', searchable: false },
-            { data: 'total_custom_pay_7', name: 'total_custom_pay_7', searchable: false },
-            { data: 'total_other_payment', name: 'total_other_payment', searchable: false },
-            { data: 'total', name: 'total', orderable: false, searchable: false },
-            { data: 'action', name: 'action', orderable: false, searchable: false },
-        ],
+        order: [[0, 'desc']],
+        columns: (function () {
+            var columns = [
+                { data: 'register_open_time', name: 'register_open_time', searchable: false },
+                { data: 'closed_at', name: 'closed_at' },
+                { data: 'location_name', name: 'bl.name' },
+                { data: 'user_name', name: 'user_name' },
+                { data: 'total_card_payment', name: 'total_card_payment', searchable: false },
+                { data: 'total_cheque_payment', name: 'total_cheque_payment', searchable: false },
+                { data: 'total_cash_payment', name: 'total_cash_payment', searchable: false },
+                { data: 'total_bank_transfer_payment', name: 'total_bank_transfer_payment', searchable: false },
+                { data: 'total_advance_payment', name: 'total_advance_payment', searchable: false },
+            ];
+            var customPays = window.register_report_custom_payments || [];
+            customPays.forEach(function (key) {
+                columns.push({ data: 'total_' + key, name: 'total_' + key, searchable: false });
+            });
+            columns.push(
+                { data: 'total_other_payment', name: 'total_other_payment', searchable: false },
+                { data: 'total', name: 'total', orderable: false, searchable: false },
+                { data: 'action', name: 'action', orderable: false, searchable: false }
+            );
+            return columns;
+        })(),
         "footerCallback": function (row, data, start, end, display) {
             var total_card_payment = 0;
             var total_cheque_payment = 0;

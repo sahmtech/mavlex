@@ -206,9 +206,14 @@ class CashRegisterController extends ApiController
         $business_id = $user->business_id;
 
         $register_data = $request->only(['status', 'location_id',
-            'created_at', 'closed_at', 'closing_note', 'closing_amount', 'total_card_slips', 'total_cheques', ]);
+            'closed_at', 'closing_note', 'closing_amount', 'total_card_slips', 'total_cheques', ]);
         $register_data['business_id'] = $business_id;
         $register_data['user_id'] = $user->id;
+        $openAt = $this->clientDateTime($request, ['created_at', 'open_time', 'opened_at', 'opening_time']);
+        $hasOpenTime = ! empty($openAt);
+        if ($hasOpenTime) {
+            $register_data['created_at'] = $openAt;
+        }
 
         $register = CashRegister::create($register_data);
 
@@ -250,7 +255,9 @@ class CashRegisterController extends ApiController
             $register->cash_register_transactions()->saveMany($cash_register_payments);
         }
 
-        return new CommonResource($register);
+        $this->fillMissingOpenTime($register, $sells, $hasOpenTime);
+
+        return new CommonResource($register->fresh());
     }
 
     /**
@@ -334,6 +341,12 @@ public function update(Request $request, $id)
                 ->where('status', 'open')
                 ->update($input);
             $register =  CashRegister::find($id);
+
+            $openAt = $this->clientDateTime($request, ['created_at', 'open_time', 'opened_at', 'opening_time']);
+            if (! empty($register) && ! empty($openAt) && (empty($register->created_at) || strtotime($openAt) < strtotime($register->created_at))) {
+                $register->created_at = $openAt;
+                $register->save();
+            }
             /*  */
             $transaction_ids_string = $request->input('transaction_ids');
             $transaction_ids = explode(',', $transaction_ids_string);
@@ -361,6 +374,8 @@ public function update(Request $request, $id)
             if (!empty($cash_register_payments)) {
                 $register->cash_register_transactions()->saveMany($cash_register_payments);
             }
+
+            $this->fillMissingOpenTime($register, $sells, ! empty($register->created_at));
             /*  */
             DB::commit();
 
@@ -376,5 +391,46 @@ public function update(Request $request, $id)
 
             return $this->otherExceptions($e);
         }
+    }
+
+    /**
+     * Read the cashier shift open time. Accepts Y-m-d H:i:s and the other
+     * shapes strtotime understands.
+     */
+    protected function clientDateTime(Request $request, array $keys)
+    {
+        foreach ($keys as $key) {
+            $value = $request->input($key);
+            if ($value === null || $value === '') {
+                continue;
+            }
+            $timestamp = strtotime($value);
+            if ($timestamp === false) {
+                continue;
+            }
+
+            return date('Y-m-d H:i:s', $timestamp);
+        }
+
+        return null;
+    }
+
+    /**
+     * Store the shift open time from the earliest linked sale when the
+     * cashier did not send one.
+     */
+    protected function fillMissingOpenTime($register, $sells, $keepExisting = false)
+    {
+        if (empty($register) || $keepExisting || empty($sells) || $sells->isEmpty()) {
+            return;
+        }
+
+        $openedAt = $sells->min('transaction_date');
+        if (empty($openedAt)) {
+            return;
+        }
+
+        $register->created_at = $openedAt;
+        $register->save();
     }
 }

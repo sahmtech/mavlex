@@ -7290,6 +7290,7 @@ class TransactionUtil extends Util
             ->where('cash_registers.business_id', $business_id)
             ->select(
                 'cash_registers.*',
+                DB::raw(\App\CashRegister::openTimeExpression().' as register_open_time'),
                 DB::raw(
                     "CONCAT(COALESCE(surname, ''), ' ', COALESCE(first_name, ''), ' ', COALESCE(last_name, ''), '<br>', COALESCE(u.email, '')) as user_name"
                 ),
@@ -7322,8 +7323,8 @@ class TransactionUtil extends Util
             $registers->where('cash_registers.status', request()->input('status'));
         }
         if (! empty($start_date) && ! empty($end_date)) {
-            $registers->whereDate('cash_registers.created_at', '>=', $start_date)
-                ->whereDate('cash_registers.created_at', '<=', $end_date);
+            $openTime = \App\CashRegister::openTimeExpression();
+            $registers->whereRaw("DATE({$openTime}) >= ? AND DATE({$openTime}) <= ?", [$start_date, $end_date]);
         }
 
         return $registers;

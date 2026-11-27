@@ -51,13 +51,9 @@
                             <th>@lang('cash_register.total_cash')</th>
                             <th>@lang('lang_v1.total_bank_transfer')</th>
                             <th>@lang('lang_v1.total_advance_payment')</th>
-                            <th>{{$payment_types['custom_pay_1']}}</th>
-                            <th>{{$payment_types['custom_pay_2']}}</th>
-                            <th>{{$payment_types['custom_pay_3']}}</th>
-                            <th>{{$payment_types['custom_pay_4']}}</th>
-                            <th>{{$payment_types['custom_pay_5']}}</th>
-                            <th>{{$payment_types['custom_pay_6']}}</th>
-                            <th>{{$payment_types['custom_pay_7']}}</th>
+                            @foreach($named_custom_payments as $label)
+                                <th>{{ $label }}</th>
+                            @endforeach
                             <th>@lang('cash_register.other_payments')</th>
                             <th>@lang('sale.total')</th>
                             <th>@lang('messages.action')</th>
@@ -70,14 +66,10 @@
                             <td class="footer_total_cheque_payment"></td>
                             <td class="footer_total_cash_payment"></td>
                             <td class="footer_total_bank_transfer_payment"></td>
-                            <td class="footer_total_advance_payment"></td>'
-                            <td class="footer_total_custom_pay_1"></td>
-                            <td class="footer_total_custom_pay_2"></td>
-                            <td class="footer_total_custom_pay_3"></td>
-                            <td class="footer_total_custom_pay_4"></td>
-                            <td class="footer_total_custom_pay_5"></td>
-                            <td class="footer_total_custom_pay_6"></td>
-                            <td class="footer_total_custom_pay_7"></td>
+                            <td class="footer_total_advance_payment"></td>
+                            @foreach($named_custom_payments as $key => $label)
+                                <td class="footer_total_{{ $key }}"></td>
+                            @endforeach
                             <td class="footer_total_other_payments"></td>
                             <td class="footer_total"></td>
                             <td></td>
@@ -96,5 +88,8 @@
 @endsection
 
 @section('javascript')
+    <script>
+        window.register_report_custom_payments = @json(array_keys($named_custom_payments));
+    </script>
     <script src="{{ asset('js/report.js?v=' . $asset_v) }}"></script>
 @endsection
