@@ -6821,6 +6821,7 @@ class TransactionUtil extends Util
 
         $product_lines = $input['products'];
         $sell_return_lines_data = [];
+        $combo_return_lines_data = [];
         $submitted_line_ids = [];
         foreach ($product_lines as $product_line) {
             if (! empty($product_line['sell_line_id'])) {
@@ -6851,7 +6852,6 @@ class TransactionUtil extends Util
                     'tax_id' => ! empty($product_line['tax_id']) ? $product_line['tax_id'] : null,
                     'unit_price_before_discount' => $uf_number ? $this->num_uf($product_line['unit_price']) : $product_line['unit_price'],
                     'parent_sell_line_id' => $sell_line->id, // the parent sell line id 
-                    'children_type' => null,
                     'created_at' => \Carbon::now(),
                     'updated_at' => \Carbon::now(),
                 ];
@@ -6872,11 +6872,16 @@ class TransactionUtil extends Util
                     );
                 }
 
-                $this->increaseComboStockForSellReturn($sell_line, $sell_return, $quantity_returned, $productUtil, $submitted_line_ids, $sell_return_lines_data);
+                $this->increaseComboStockForSellReturn($sell_line, $sell_return, $quantity_returned, $productUtil, $submitted_line_ids, $combo_return_lines_data);
             }
         }
 
-        \App\TransactionSellLine::insert($sell_return_lines_data);
+        if (! empty($sell_return_lines_data)) {
+            \App\TransactionSellLine::insert($sell_return_lines_data);
+        }
+        if (! empty($combo_return_lines_data)) {
+            \App\TransactionSellLine::insert($combo_return_lines_data);
+        }
 
 
         // Ensure final total is saved on the new return transaction
