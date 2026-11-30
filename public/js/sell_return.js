@@ -18,32 +18,42 @@ $(document).ready(function() {
 
     pos_form_validator = pos_form_obj.validate({
         submitHandler: function(form) {
-            var cnf = true;
-
-            if (cnf) {
-                if (typeof update_sell_return_total === 'function') {
-                    update_sell_return_total();
-                }
-                var data = $(form).serialize();
-                var url = $(form).attr('action');
-                $.ajax({
-                    method: 'POST',
-                    url: url,
-                    data: data,
-                    dataType: 'json',
-                    success: function(result) {
-                        if (result.success == 1) {
-                            toastr.success(result.msg);
-                            //Check if enabled or not
-                            if (result.receipt.is_enabled) {
-                                pos_print(result.receipt);
-                            }
-                        } else {
-                            toastr.error(result.msg);
-                        }
-                    },
-                });
+            var $form = $(form);
+            if ($form.data('sell-return-submitting')) {
+                return false;
             }
+            $form.data('sell-return-submitting', true);
+            var $btn = $form.find('button[type="submit"]');
+            $btn.prop('disabled', true);
+
+            if (typeof update_sell_return_total === 'function') {
+                update_sell_return_total();
+            }
+            var data = $form.serialize();
+            var url = $form.attr('action');
+            $.ajax({
+                method: 'POST',
+                url: url,
+                data: data,
+                dataType: 'json',
+                success: function(result) {
+                    if (result.success == 1) {
+                        toastr.success(result.msg);
+                        if (result.receipt && result.receipt.is_enabled) {
+                            pos_print(result.receipt);
+                        }
+                    } else {
+                        toastr.error(result.msg);
+                        $form.data('sell-return-submitting', false);
+                        $btn.prop('disabled', false);
+                    }
+                },
+                error: function() {
+                    toastr.error(LANG.something_went_wrong);
+                    $form.data('sell-return-submitting', false);
+                    $btn.prop('disabled', false);
+                },
+            });
             return false;
         },
     });

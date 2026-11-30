@@ -6699,11 +6699,18 @@ class TransactionUtil extends Util
 
         $input['tax_id'] = $input['tax_id'] ?? null;
 
-        //Get parent sale before totals so a return coming from the API
-        // can reuse the original line price and tax when those fields are omitted.
+        // Lock the parent sale so overlapping saves (a second click while the
+        // first request is still open) cannot each read quantity_returned = 0
+        // and insert another copy of the same credit note.
         $sell = Transaction::where('business_id', $business_id)
-            ->with(['sell_lines', 'sell_lines.product', 'sell_lines.sub_unit'])
-            ->findOrFail($input['transaction_id']);
+            ->where('id', $input['transaction_id'])
+            ->lockForUpdate()
+            ->firstOrFail();
+
+        $sell->setRelation(
+            'sell_lines',
+            $sell->sell_lines()->with(['product', 'sub_unit'])->lockForUpdate()->get()
+        );
 
         foreach ($input['products'] as $index => $product_line) {
             if (empty($product_line['sell_line_id'])) {
@@ -6741,7 +6748,9 @@ class TransactionUtil extends Util
 
         $input['products'] = array_values($input['products']);
         if (empty($input['products'])) {
-            throw new \Exception('Return quantity is greater than the quantity sold');
+            throw new PurchaseSellMismatch(
+                __('messages.total_return_excess_error', ['amount' => $this->num_f($sell->final_total)])
+            );
         }
 
         $invoice_total = $productUtil->calculateInvoiceTotal($input['products'], $input['tax_id'], $discount, $uf_number);
@@ -6758,6 +6767,13 @@ class TransactionUtil extends Util
             ->where('type', 'sell_return')
             ->sum('final_total');
         $remaining_amount = (float) $sell->final_total - (float) $already_returned_amount;
+
+        if (((float) $invoice_total['final_total'] - $remaining_amount) > $this->getSellReturnRoundingTolerance(count($input['products']))) {
+            throw new PurchaseSellMismatch(
+                __('messages.total_return_excess_error', ['amount' => $this->num_f($sell->final_total)])
+            );
+        }
+
         [$invoice_total, $round_off_amount] = $this->applySellReturnRoundingCap(
             $invoice_total,
             $remaining_amount,

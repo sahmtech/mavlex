@@ -428,11 +428,23 @@ class SellReturnController extends Controller
 
                 $sell_return = $this->transactionUtil->addSellReturn($input, $business_id, $user_id, true, true);
 
-                $receipt = $this->receiptContent($business_id, $sell_return->location_id, $sell_return->id);
-
-                $this->moduleUtil->getModuleData('after_sales_return', ['transaction' => $sell_return]);
-
                 DB::commit();
+
+                // ZATCA sync talks to an external service. Keep it outside the
+                // database transaction so the parent-sale lock is not held
+                // while that request is in flight.
+                try {
+                    $this->moduleUtil->getModuleData('after_sales_return', ['transaction' => $sell_return]);
+                } catch (\Exception $e) {
+                    \Log::emergency('File:' . $e->getFile() . 'Line:' . $e->getLine() . 'Message:' . $e->getMessage());
+                }
+
+                try {
+                    $receipt = $this->receiptContent($business_id, $sell_return->location_id, $sell_return->id);
+                } catch (\Exception $e) {
+                    \Log::emergency('File:' . $e->getFile() . 'Line:' . $e->getLine() . 'Message:' . $e->getMessage());
+                    $receipt = ['is_enabled' => false];
+                }
 
                 return [
                     'success' => 1,
@@ -442,6 +454,14 @@ class SellReturnController extends Controller
             }
         } catch (\Exception $e) {
             DB::rollBack();
+
+            if ($e instanceof \App\Exceptions\PurchaseSellMismatch) {
+                return [
+                    'success' => 0,
+                    'msg' => $e->getMessage(),
+                ];
+            }
+
             \Log::emergency('File:' . $e->getFile() . 'Line:' . $e->getLine() . 'Message:' . $e->getMessage());
 
             return [
