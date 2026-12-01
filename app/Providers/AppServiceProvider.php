@@ -79,6 +79,17 @@ class AppServiceProvider extends ServiceProvider
             ['*'],
             function ($view) {
                 $enabled_modules = ! empty(session('business.enabled_modules')) ? session('business.enabled_modules') : [];
+                if (! is_array($enabled_modules)) {
+                    $enabled_modules = [];
+                }
+                //Existing businesses enabled stock transfers / adjustments before
+                //they were grouped under inventory management.
+                if (
+                    ! in_array('inventory_management', $enabled_modules)
+                    && (in_array('stock_transfers', $enabled_modules) || in_array('stock_adjustment', $enabled_modules))
+                ) {
+                    $enabled_modules[] = 'inventory_management';
+                }
 
                 $__is_pusher_enabled = isPusherEnabled();
 

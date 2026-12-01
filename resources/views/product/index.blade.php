@@ -69,17 +69,6 @@
                             ]) !!}
                         </div>
                     </div>
-                    <div class="col-md-3">
-                        <div class="form-group">
-                            {!! Form::label('brand_id', __('product.brand') . ':') !!}
-                            {!! Form::select('brand_id', $brands, null, [
-                                'class' => 'form-control select2',
-                                'style' => 'width:100%',
-                                'id' => 'product_list_filter_brand_id',
-                                'placeholder' => __('lang_v1.all'),
-                            ]) !!}
-                        </div>
-                    </div>
                     <div class="col-md-3" id="location_filter">
                         <div class="form-group">
                             {!! Form::label('location_id', __('purchase.business_location') . ':') !!}
@@ -265,7 +254,7 @@
                     "orderable": false,
                     "searchable": false
                 }, {
-                    "targets": 1,
+                    "targets": 2,
                     "width": "50px",
                     "className": "product-image-col"
                 }],
@@ -273,12 +262,12 @@
                         data: 'mass_delete'
                     },
                     {
-                        data: 'image',
-                        name: 'products.image'
-                    },
-                    {
                         data: 'action',
                         name: 'action'
+                    },
+                    {
+                        data: 'image',
+                        name: 'products.image'
                     },
                     {
                         data: 'product',
@@ -312,10 +301,6 @@
                     {
                         data: 'category',
                         name: 'c1.name'
-                    },
-                    {
-                        data: 'brand',
-                        name: 'brands.name'
                     },
                     {
                         data: 'tax',
@@ -366,7 +351,7 @@
                     if ($('input#is_rack_enabled').val() == 1) {
                         var target_col = 0;
                         @can('product.delete')
-                            target_col = 1;
+                            target_col = 2;
                         @endcan
                         $(row).find('td:eq(' + target_col + ') div').prepend(
                             '<i style="margin:auto;" class="fa fa-plus-circle text-success cursor-pointer no-print rack-details" title="' +

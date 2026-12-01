@@ -37,8 +37,8 @@
 "all" => "الكل",
 "top_trending_products" => "الأصناف الأكثر شعبية",
 "all_locations" => "كل الفروع",
-"stock_adjustment_report" => "تقرير المخزون التالف",
-"total_stock_adjustment" => "إجمالي المخزون التالف",
+"stock_adjustment_report" => "تقرير تسوية المخزون",
+"total_stock_adjustment" => "إجمالي تسوية المخزون",
 "total_recovered" => "إجمالي المبلغ المسترد",
 "total_normal" => "الإجمالي الطبيعي",
 "total_abnormal" => "الإجمالي الغير طبيعي",
@@ -66,6 +66,6 @@
 "closing_stock" => "مخزون آخر المدة: ",
 "total_expense" => "إجمالي المصاريف",
 "net_profit" => "صافى الربح",
-"total_stock_adjustment" => "إجمالي المخزون التالف",
+"total_stock_adjustment" => "إجمالي تسوية المخزون",
 "total_stock_recovered" => "إجمالي المخزون المسترد",
 ];

@@ -170,6 +170,13 @@ class AdminSidebarMenu
                                 ['icon' => '', 'active' => request()->segment(1) == 'update-product-price']
                             );
                         }
+                        if (auth()->user()->can('product.create') || auth()->user()->can('product.update')) {
+                            $sub->url(
+                                action([\App\Http\Controllers\UpdateProductSkuController::class, 'index']),
+                                __('lang_v1.update_product_sku'),
+                                ['icon' => '', 'active' => request()->segment(1) == 'update-product-sku']
+                            );
+                        }
                         if (auth()->user()->can('product.view')) {
                             $sub->url(
                                 action([\App\Http\Controllers\LabelsController::class, 'show']),
@@ -187,13 +194,6 @@ class AdminSidebarMenu
                                 action([\App\Http\Controllers\ImportProductsController::class, 'index']),
                                 __('product.import_products'),
                                 ['icon' => '', 'active' => request()->segment(1) == 'import-products']
-                            );
-                        }
-                        if (auth()->user()->can('product.opening_stock')) {
-                            $sub->url(
-                                action([\App\Http\Controllers\ImportOpeningStockController::class, 'index']),
-                                __('lang_v1.import_opening_stock'),
-                                ['icon' => '', 'active' => request()->segment(1) == 'import-opening-stock']
                             );
                         }
                         if (auth()->user()->can('product.create')) {
@@ -432,65 +432,45 @@ class AdminSidebarMenu
                 )->order(30);
             }
 
-            //Stock transfer dropdown
-            if (in_array('stock_transfers', $enabled_modules) && (auth()->user()->can('purchase.view') || auth()->user()->can('purchase.create') || auth()->user()->can('view_own_purchase'))) {
+            //Inventory management dropdown
+            $inventory_management_enabled = in_array('inventory_management', $enabled_modules)
+                || in_array('stock_transfers', $enabled_modules)
+                || in_array('stock_adjustment', $enabled_modules);
+            $can_manage_stock = auth()->user()->can('purchase.view')
+                || auth()->user()->can('purchase.create')
+                || auth()->user()->can('view_own_purchase');
+            if ($inventory_management_enabled && ($can_manage_stock || auth()->user()->can('product.opening_stock'))) {
                 $menu->dropdown(
-                    __('lang_v1.stock_transfers'),
-                    function ($sub) {
-                        if (auth()->user()->can('purchase.view') || auth()->user()->can('view_own_purchase')) {
+                    __('lang_v1.inventory_management'),
+                    function ($sub) use ($can_manage_stock) {
+                        if ($can_manage_stock) {
                             $sub->url(
                                 action([\App\Http\Controllers\StockTransferController::class, 'index']),
-                                __('lang_v1.list_stock_transfers'),
-                                ['icon' => '', 'active' => request()->segment(1) == 'stock-transfers' && request()->segment(2) == null]
+                                __('lang_v1.stock_transfers'),
+                                ['icon' => '', 'active' => request()->segment(1) == 'stock-transfers']
                             );
-                        }
-                        if (auth()->user()->can('purchase.create')) {
-                            $sub->url(
-                                action([\App\Http\Controllers\StockTransferController::class, 'create']),
-                                __('lang_v1.add_stock_transfer'),
-                                ['icon' => '', 'active' => request()->segment(1) == 'stock-transfers' && request()->segment(2) == 'create']
-                            );
-                        }
-                    },
-                    ['icon' => '<svg aria-hidden="true" class="tw-size-5 tw-shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
-                    <path stroke="none" d="M0 0h24v24H0z" fill="none"></path>
-                    <path stroke="none" d="M0 0h24v24H0z" fill="none"></path>
-                    <path d="M7 17m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"></path>
-                    <path d="M17 17m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0"></path>
-                    <path d="M5 17h-2v-4m-1 -8h11v12m-4 0h6m4 0h2v-6h-8m0 -5h5l3 5"></path>
-                    <path d="M3 9l4 0"></path>
-                  </svg>']
-                )->order(35);
-            }
-
-            //stock adjustment dropdown
-            if (in_array('stock_adjustment', $enabled_modules) && (auth()->user()->can('purchase.view') || auth()->user()->can('purchase.create') || auth()->user()->can('view_own_purchase'))) {
-                $menu->dropdown(
-                    __('stock_adjustment.stock_adjustment'),
-                    function ($sub) {
-                        if (auth()->user()->can('purchase.view')  || auth()->user()->can('view_own_purchase')) {
                             $sub->url(
                                 action([\App\Http\Controllers\StockAdjustmentController::class, 'index']),
-                                __('stock_adjustment.list'),
-                                ['icon' => '', 'active' => request()->segment(1) == 'stock-adjustments' && request()->segment(2) == null]
+                                __('stock_adjustment.stock_adjustment'),
+                                ['icon' => '', 'active' => request()->segment(1) == 'stock-adjustments']
                             );
                         }
-                        if (auth()->user()->can('purchase.create')) {
+                        if (auth()->user()->can('product.opening_stock')) {
                             $sub->url(
-                                action([\App\Http\Controllers\StockAdjustmentController::class, 'create']),
-                                __('stock_adjustment.add'),
-                                ['icon' => '', 'active' => request()->segment(1) == 'stock-adjustments' && request()->segment(2) == 'create']
+                                action([\App\Http\Controllers\ImportOpeningStockController::class, 'index']),
+                                __('lang_v1.import_opening_stock'),
+                                ['icon' => '', 'active' => request()->segment(1) == 'import-opening-stock']
                             );
                         }
                     },
                     ['icon' => '<svg aria-hidden="true" class="tw-size-5 tw-shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
                     <path stroke="none" d="M0 0h24v24H0z" fill="none"></path>
-                    <path stroke="none" d="M0 0h24v24H0z" fill="none"></path>
-                    <path d="M12 6m-8 0a8 3 0 1 0 16 0a8 3 0 1 0 -16 0"></path>
-                    <path d="M4 6v6a8 3 0 0 0 16 0v-6"></path>
-                    <path d="M4 12v6a8 3 0 0 0 16 0v-6"></path>
+                    <path d="M12 3l8 4.5v9l-8 4.5l-8 -4.5v-9l8 -4.5"></path>
+                    <path d="M12 12l8 -4.5"></path>
+                    <path d="M12 12v9"></path>
+                    <path d="M12 12l-8 -4.5"></path>
                   </svg>']
-                )->order(40);
+                )->order(35);
             }
 
             //Expense dropdown
@@ -580,7 +560,7 @@ class AdminSidebarMenu
             ) {
                 $menu->dropdown(
                     __('report.reports'),
-                    function ($sub) use ($enabled_modules, $is_admin) {
+                    function ($sub) use ($enabled_modules, $is_admin, $inventory_management_enabled) {
                         if (auth()->user()->can('profit_loss_report.view')) {
                             $sub->url(
                                 action([\App\Http\Controllers\ReportController::class, 'getProfitLoss']),
@@ -650,7 +630,7 @@ class AdminSidebarMenu
                                 );
                             }
 
-                            if (in_array('stock_adjustment', $enabled_modules)) {
+                            if ($inventory_management_enabled) {
                                 $sub->url(
                                     action([\App\Http\Controllers\ReportController::class, 'getStockAdjustmentReport']),
                                     __('report.stock_adjustment_report'),

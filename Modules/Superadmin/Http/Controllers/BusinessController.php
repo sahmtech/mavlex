@@ -291,7 +291,7 @@ class BusinessController extends BaseController
             }
 
             //default enabled modules
-            $business_details['enabled_modules'] = ['purchases', 'add_sale', 'pos_sale', 'stock_transfers', 'stock_adjustment', 'expenses'];
+            $business_details['enabled_modules'] = ['purchases', 'add_sale', 'pos_sale', 'inventory_management', 'stock_transfers', 'stock_adjustment', 'expenses'];
 
             //created_by
             $business_details['created_by'] = $request->session()->get('user.id');

@@ -59,6 +59,7 @@ use App\Http\Controllers\TaxRateController;
 use App\Http\Controllers\TransactionPaymentController;
 use App\Http\Controllers\TypesOfServiceController;
 use App\Http\Controllers\UnitController;
+use App\Http\Controllers\UpdateProductSkuController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\VariationTemplateController;
 use App\Http\Controllers\WarrantyController;
@@ -418,6 +419,10 @@ Route::middleware(['setData', 'auth', 'SetSessionData', 'language', 'timezone', 
     Route::get('update-product-price', [SellingPriceGroupController::class, 'updateProductPrice'])->name('update-product-price');
     Route::get('export-product-price', [SellingPriceGroupController::class, 'export']);
     Route::post('import-product-price', [SellingPriceGroupController::class, 'import']);
+
+    Route::get('update-product-sku', [UpdateProductSkuController::class, 'index'])->name('update-product-sku');
+    Route::get('export-product-sku', [UpdateProductSkuController::class, 'export']);
+    Route::post('import-product-sku', [UpdateProductSkuController::class, 'import']);
 
     Route::resource('selling-price-group', SellingPriceGroupController::class);
 

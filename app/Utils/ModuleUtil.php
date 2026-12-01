@@ -489,8 +489,7 @@ class ModuleUtil extends Util
             'purchases' => ['name' => __('purchase.purchases')],
             'add_sale' => ['name' => __('sale.add_sale')],
             'pos_sale' => ['name' => __('sale.pos_sale')],
-            'stock_transfers' => ['name' => __('lang_v1.stock_transfers')],
-            'stock_adjustment' => ['name' => __('stock_adjustment.stock_adjustment')],
+            'inventory_management' => ['name' => __('lang_v1.inventory_management')],
             'expenses' => ['name' => __('expense.expenses')],
             'account' => ['name' => __('lang_v1.account')],
             'tables' => [

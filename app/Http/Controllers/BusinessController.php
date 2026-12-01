@@ -206,7 +206,7 @@ class BusinessController extends Controller
             }
 
             //default enabled modules
-            $business_details['enabled_modules'] = ['purchases', 'add_sale', 'pos_sale', 'stock_transfers', 'stock_adjustment', 'expenses'];
+            $business_details['enabled_modules'] = ['purchases', 'add_sale', 'pos_sale', 'inventory_management', 'stock_transfers', 'stock_adjustment', 'expenses'];
 
             $business = $this->businessUtil->createNewBusiness($business_details);
 
@@ -477,9 +477,16 @@ class BusinessController extends Controller
 
             $business_details['common_settings'] = ! empty($request->input('common_settings')) ? $request->input('common_settings') : [];
 
-            //Enabled modules
+            //Enabled modules. Inventory management replaces the old stock transfer
+            //and stock adjustment toggles, and keeps those flags in sync.
             $enabled_modules = $request->input('enabled_modules');
-            $business_details['enabled_modules'] = ! empty($enabled_modules) ? $enabled_modules : null;
+            $enabled_modules = ! empty($enabled_modules) ? $enabled_modules : [];
+            $enabled_modules = array_values(array_diff($enabled_modules, ['stock_transfers', 'stock_adjustment']));
+            if (in_array('inventory_management', $enabled_modules)) {
+                $enabled_modules[] = 'stock_transfers';
+                $enabled_modules[] = 'stock_adjustment';
+            }
+            $business_details['enabled_modules'] = ! empty($enabled_modules) ? array_values(array_unique($enabled_modules)) : null;
             $business->fill($business_details);
             $business->save();
 
