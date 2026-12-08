@@ -598,7 +598,18 @@ class InvoiceGenerator
             $attempt++;
             try {
                 $request = $client->request('POST', $url, $options);
-                $response = json_decode($request->getBody()->getContents());
+                $raw = $request->getBody()->getContents();
+                $response = json_decode($raw);
+                $rejection = $this->zatcaRejectionMessage($response, $raw);
+                if ($rejection !== null) {
+                    return [
+                        'success' => false,
+                        'response' => $response,
+                        'message' => $rejection,
+                        'hash' => $invoiceHash,
+                        'signing_time' => $this->timestamp,
+                    ];
+                }
                 $xml = '';
                 if(!in_array($this->env,['developer-portal','simulation']) && $this->invoiceType != '0200000' && $isProduction == true){
                     $xml = $response->clearedInvoice ?? '';
@@ -611,11 +622,17 @@ class InvoiceGenerator
                     'hash' => $invoiceHash,
                     'xml' => $xml,
                     'signing_time' => $this->timestamp,
-                    'qr_value' => $this->extractQr($xml),
+                    'qr_value' => $xml !== '' ? $this->extractQr($xml) : '',
                 ];
             } catch (ClientException $exception) {
-                $response = json_decode($exception->getResponse()->getBody()->getContents());
-                return ['success' => false, 'response' => $response, 'hash' => $invoiceHash];
+                $raw = $exception->getResponse() ? $exception->getResponse()->getBody()->getContents() : '';
+                $response = json_decode($raw);
+                return [
+                    'success' => false,
+                    'response' => $response,
+                    'message' => $this->zatcaRejectionMessage($response, $raw) ?? $this->zatcaPlainMessage($raw, $response),
+                    'hash' => $invoiceHash,
+                ];
             } catch (ServerException $exception) {
                 $status = $exception->getResponse() ? $exception->getResponse()->getStatusCode() : 0;
                 $body = $exception->getResponse() ? (string) $exception->getResponse()->getBody() : '';
@@ -663,6 +680,67 @@ class InvoiceGenerator
             'hash' => $invoiceHash,
             'signing_time' => $this->timestamp,
         ];
+    }
+
+    /**
+     * ZATCA can answer HTTP 200 with a rejected clearance or reporting status.
+     * Null means the document was accepted.
+     */
+    private function zatcaRejectionMessage($response, string $raw): ?string
+    {
+        if (! is_object($response)) {
+            return null;
+        }
+
+        $clearance = $response->clearanceStatus ?? null;
+        $reporting = $response->reportingStatus ?? null;
+        $validation = $response->validationResults->status ?? null;
+        $rejected = $validation === 'ERROR'
+            || $clearance === 'NOT_CLEARED'
+            || $reporting === 'NOT_REPORTED';
+
+        if (! $rejected) {
+            return null;
+        }
+
+        return $this->zatcaPlainMessage($raw, $response);
+    }
+
+    private function zatcaPlainMessage(string $raw, $response = null): string
+    {
+        $messages = null;
+        if (is_object($response)) {
+            $messages = $response->validationResults->errorMessages
+                ?? $response->response->validationResults->errorMessages
+                ?? null;
+        }
+
+        $parts = [];
+        if (is_array($messages)) {
+            foreach ($messages as $error) {
+                $code = trim((string) ($error->code ?? ''));
+                $message = trim((string) ($error->message ?? ''));
+                if ($code === '' && $message === '') {
+                    continue;
+                }
+                $parts[] = $code !== '' && $message !== '' ? $code.': '.$message : ($message !== '' ? $message : $code);
+            }
+        }
+
+        if ($parts !== []) {
+            return implode(' | ', $parts);
+        }
+
+        if (is_object($response) && ! empty($response->message) && is_string($response->message)) {
+            return trim($response->message);
+        }
+
+        $plain = trim(preg_replace('/\s+/', ' ', $raw) ?? '');
+        if ($plain !== '' && strlen($plain) < 400 && ! str_starts_with($plain, '{') && ! str_starts_with($plain, '<')) {
+            return $plain;
+        }
+
+        return __('zatcaintegrationksa::lang.zatca_rejected');
     }
 
     /**
