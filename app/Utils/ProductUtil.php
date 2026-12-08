@@ -2234,6 +2234,7 @@ class ProductUtil extends Util
             ->select(
                 'transactions.id as transaction_id',
                 'transactions.type as transaction_type',
+                'transactions.sub_type as transaction_sub_type',
                 'sl.quantity as sell_line_quantity',
                 'pl.quantity as purchase_line_quantity',
                 'rsl.quantity_returned as sell_return',
@@ -2304,7 +2305,7 @@ class ProductUtil extends Util
                     'quantity_change' => $quantity_change,
                     'stock' => $this->roundQuantity($stock),
                     'type' => 'stock_adjustment',
-                    'type_label' => __('stock_adjustment.stock_adjustment'),
+                    'type_label' => $stock_line->transaction_sub_type == 'stock_count' ? __('stock_count.history_shortage') : __('stock_adjustment.stock_adjustment'),
                     'ref_no' => $stock_line->ref_no,
                     'stock_in_second_unit' => $this->roundQuantity($stock_in_second_unit),
                 ]);
@@ -2316,7 +2317,7 @@ class ProductUtil extends Util
                     'quantity_change' => $quantity_change,
                     'stock' => $this->roundQuantity($stock),
                     'type' => 'opening_stock',
-                    'type_label' => __('report.opening_stock'),
+                    'type_label' => $stock_line->transaction_sub_type == 'stock_count' ? __('stock_count.history_surplus') : __('report.opening_stock'),
                     'ref_no' => $stock_line->ref_no ?? '',
                     'additional_notes' => $stock_line->additional_notes,
                     'purchase_secondary_unit_quantity' => ! empty($stock_line->purchase_secondary_unit_quantity) ? $this->roundQuantity($stock_line->purchase_secondary_unit_quantity) : 0,

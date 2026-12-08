@@ -135,11 +135,11 @@
             let value = $(this).data('value')
 
             if (type === 'debit') {
-                $('#type_creditor').attr('checked', false)
-                $('#type_debtor').attr('checked', true)
+                $('#type_creditor').prop('checked', false)
+                $('#type_debtor').prop('checked', true)
             } else {
-                $('#type_debtor').attr('checked', false)
-                $('#type_creditor').attr('checked', true)
+                $('#type_debtor').prop('checked', false)
+                $('#type_creditor').prop('checked', true)
             }
             $('#edit_year').val(year).trigger('change')
             $('#edit_account_name').val(account_id).trigger('change')
@@ -178,7 +178,7 @@
         $(document).on('click', 'button.delete_opening_balance_button', function() {
             swal({
                 title: LANG.sure,
-                text: LANG.confirm_delete_opening_balance,
+                text: @json(__('accounting::lang.reverse_confirm')),
                 icon: 'warning',
                 buttons: true,
                 dangerMode: true,

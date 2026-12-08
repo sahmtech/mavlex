@@ -4,6 +4,8 @@
         $formatted_max_quantity = $product->formatted_qty_available;
         $max_qty_msg = __('validation.custom-messages.quantity_not_available', ['qty'=> $formatted_max_quantity, 'unit' => $product->unit  ]);
         $allow_decimal = true;
+        // Settings > products: transfer even when the source branch does not have the quantity (no lot chosen)
+        $allow_negative_transfer = \App\Http\Controllers\StockTransferController::allowsNegativeStock(request()->session()->get('user.business_id'));
     @endphp
     <td>
         {{$product->product_name}}
@@ -104,7 +106,7 @@
 
         <input type="text" class="form-control product_quantity input_number input_quantity" value="{{@format_quantity($qty_ordered)}}" name="products[{{$row_index}}][quantity]" 
         @if($product->unit_allow_decimal == 1) data-decimal=1 @else data-rule-abs_digit="true" data-msg-abs_digit="@lang('lang_v1.decimal_value_not_allowed')" data-decimal=0 @endif
-        data-rule-required="true" data-msg-required="@lang('validation.custom-messages.this_field_is_required')" @if($product->enable_stock) data-rule-max-value="{{$max_qty_rule}}" data-msg-max-value="{{$max_qty_msg}}"
+        data-rule-required="true" data-msg-required="@lang('validation.custom-messages.this_field_is_required')" @if($product->enable_stock) @if(!$allow_negative_transfer || !empty($product->lot_no_line_id)) data-rule-max-value="{{$max_qty_rule}}" data-msg-max-value="{{$max_qty_msg}}" @endif
         data-qty_available="{{$product->qty_available}}" 
         data-msg_max_default="@lang('validation.custom-messages.quantity_not_available', ['qty'=> $product->formatted_qty_available, 'unit' => $product->unit  ])" @endif >
         <input type="hidden" class="base_unit_multiplier" name="products[{{$row_index}}][base_unit_multiplier]" value="{{$multiplier}}">

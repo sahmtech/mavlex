@@ -110,6 +110,7 @@ edited or deleted',
     'zatca_rejected' => 'ZATCA rejected the invoice without further details',
     'failed_to_process_sale' => 'Failed to process sale for ZATCA integration: :error',
     'zatca_gateway_unavailable' => 'ZATCA gateway is temporarily unavailable (code :status). The invoice was not rejected. Sync again shortly.',
+    'zatca_rate_limited' => 'ZATCA gateway is temporarily blocking requests because there were too many (1015). The invoice was not rejected. Wait a few minutes, then sync one invoice at a time.',
     'zatca_gateway_unreachable' => 'Could not reach the ZATCA gateway. The invoice was not rejected. Sync again shortly.',
 
     'disable_description' => "Turn off Auto sync. You'll have to sync to ZATCA manually.",

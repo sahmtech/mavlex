@@ -14,21 +14,6 @@
 
             <div class="modal-body">
                 <div class="form-group row" style="margin-top: 12px">
-                    <div class="col-md-3">
-                        {!! Form::label('edit_year', __('accounting::lang.year') . '  ', ['style' => 'margin-top:8px']) !!}<span style="color: red; font-size:10px"> *</span>
-                    </div>
-                    <div class="col-md-5">
-                        <?php $years = range(strftime('%Y', time()), 1900); ?>
-                        <select class="form-control select2" style="width: 100%;" name="year" id="edit_year"
-                            required>
-                            <option value="">@lang('messages.please_select')</option>
-                            @foreach ($years as $year)
-                                <option value="{{ $year }}">{{ $year }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-                </div>
-                <div class="form-group row" style="margin-top: 12px">
                     <input type="hidden" name="id" id="opening_balance_id">
                     <div class="col-md-3">
                         {!! Form::label('edit_account_name', __('accounting::lang.account_name') . '  ') !!}<span style="color: red; font-size:10px"> *</span>

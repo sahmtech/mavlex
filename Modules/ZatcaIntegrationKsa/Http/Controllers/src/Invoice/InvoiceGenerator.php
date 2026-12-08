@@ -591,7 +591,7 @@ class InvoiceGenerator
         }
         $options['auth'] = [$this->certificateEncoded,$this->certificateSecret];
 
-        $maxAttempts = 3;
+        $maxAttempts = 2;
         $attempt = 0;
 
         while ($attempt < $maxAttempts) {
@@ -625,7 +625,11 @@ class InvoiceGenerator
                     'qr_value' => $xml !== '' ? $this->extractQr($xml) : '',
                 ];
             } catch (ClientException $exception) {
+                $status = $exception->getResponse() ? $exception->getResponse()->getStatusCode() : 0;
                 $raw = $exception->getResponse() ? $exception->getResponse()->getBody()->getContents() : '';
+                if ($this->zatcaRateLimited($status, $raw)) {
+                    return $this->zatcaRateLimitResult($invoiceHash);
+                }
                 $response = json_decode($raw);
                 return [
                     'success' => false,
@@ -636,6 +640,9 @@ class InvoiceGenerator
             } catch (ServerException $exception) {
                 $status = $exception->getResponse() ? $exception->getResponse()->getStatusCode() : 0;
                 $body = $exception->getResponse() ? (string) $exception->getResponse()->getBody() : '';
+                if ($this->zatcaRateLimited($status, $body)) {
+                    return $this->zatcaRateLimitResult($invoiceHash);
+                }
                 \Log::warning('ZATCA gateway error', [
                     'status' => $status,
                     'attempt' => $attempt,
@@ -677,6 +684,24 @@ class InvoiceGenerator
             'success' => false,
             'temporary' => true,
             'message' => __('zatcaintegrationksa::lang.zatca_gateway_unavailable', ['status' => 502]),
+            'hash' => $invoiceHash,
+            'signing_time' => $this->timestamp,
+        ];
+    }
+
+    private function zatcaRateLimited(int $status, string $body): bool
+    {
+        return $status === 429 || str_contains($body, '1015');
+    }
+
+    private function zatcaRateLimitResult(string $invoiceHash): array
+    {
+        \Log::warning('ZATCA rate limit', ['hash' => $invoiceHash]);
+
+        return [
+            'success' => false,
+            'temporary' => true,
+            'message' => __('zatcaintegrationksa::lang.zatca_rate_limited'),
             'hash' => $invoiceHash,
             'signing_time' => $this->timestamp,
         ];

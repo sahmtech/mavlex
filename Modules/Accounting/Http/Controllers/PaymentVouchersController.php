@@ -18,132 +18,86 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Modules\Accounting\Entities\AccountingAccount;
 use Modules\Accounting\Entities\AccountingAccountsTransaction;
+use Modules\Accounting\Entities\AccountingAccTransMapping;
+use Modules\Accounting\Http\Controllers\Concerns\AuthorizesAccounting;
+use Modules\Accounting\Services\LedgerService;
+use Modules\Accounting\Services\VoucherService;
+use Modules\Accounting\Utils\AccountingUtil;
 use Yajra\DataTables\Facades\DataTables;
 
 class PaymentVouchersController extends Controller
 {
+    use AuthorizesAccounting;
+
     protected $transactionUtil;
 
     protected $moduleUtil;
 
     protected $commonUtil;
 
-    public function __construct(TransactionUtil $transactionUtil, ModuleUtil $moduleUtil, Util $commonUtil)
+    protected $accountingUtil;
+
+    public function __construct(TransactionUtil $transactionUtil, ModuleUtil $moduleUtil, Util $commonUtil, AccountingUtil $accountingUtil)
     {
         $this->transactionUtil = $transactionUtil;
         $this->moduleUtil = $moduleUtil;
         $this->commonUtil = $commonUtil;
+        $this->accountingUtil = $accountingUtil;
     }
     protected function index()
     {
         $business_id = request()->session()->get('user.business_id');
 
-        $is_admin = auth()->user()->can('Admin#' . request()->session()->get('user.business_id')) ? true : false;
-        $is_superadmin = auth()->user()->can('superadmin') ? true : false;
-        $can_payment_vouchers = auth()->user()->can('accounting.payment_vouchers');
-        $can_print_payment_vouchers = auth()->user()->can('accounting.print_payment_vouchers');
-        if (!($is_admin || $can_payment_vouchers || $is_superadmin)) {
-            return redirect()->route('home')->with('status', [
-                'success' => false,
-                'msg' => __('message.unauthorized'),
-            ]);
-        }
+        $this->authorizeAccounting(['accounting.payment_vouchers']);
+
+        $is_admin = $is_superadmin = false;
+        $can_print_payment_vouchers = $this->accountingAllowed(['accounting.print_payment_vouchers']);
 
         $contacts = Contact::where('business_id', $business_id)->whereNot('id', 1)->where('type', 'supplier')->get();
         $transactionUtil = new TransactionUtil();
-        $moduleUtil = new ModuleUtil();
-        //        $accounts = $moduleUtil->accountsDropdown($business_id, true, false, true);
-        $sub_types_obj = AccountingAccount::query()->whereIn('account_primary_type', ['asset', 'liability'])
-            ->where(function ($q) use ($business_id) {
-                $q->whereNull('business_id')
-                    ->orWhere('business_id', $business_id);
-            })
-            ->get();
-        $accounts = [];
-        foreach ($sub_types_obj as $st) {
-            $accounts[] = [
-                'id' => $st->id,
-                'name' => $st->name,
-                'status' => $st->status
-            ];
-        }
+
+        // Beneficiary accounts (debit side): any postable account of this business
+        $accounts = $this->postableAccounts($business_id);
+        // Paying accounts (credit side): postable asset accounts (cash, banks...)
+        $from_accounts = $this->postableAccounts($business_id, ['asset']);
         $payment_types = $transactionUtil->payment_types(null, true, $business_id);
 
         if (request()->ajax()) {
-            $transactions = TransactionPayment::where('business_id', $business_id)->with('transaction');
-            if (!empty(request()->start_date) && !empty(request()->end_date)) {
-                $start = request()->start_date;
-                $end =  request()->end_date;
-                $transactions->whereDate('created_at', '>=', $start)
-                    ->whereDate('created_at', '<=', $end);
-            }
-            if (\request()->customer_id) {
-                $transactions->where('payment_for', request()->customer_id);
-            }
-            if (\request()->account_id) {
-                $transactions->where('account_id', request()->account_id);
-            }
-            if (\request()->payment_status) {
-                $transactions->whereHas('transaction', function ($q) {
-                    $q->where('payment_status', request()->payment_status);
-                });
-            }
-            $transactions->where(function ($q) {
-                $q->where('payment_type', 'debit')->orWhereHas('transaction', function ($q) {
-                    $q->whereIn('type', ['purchase', 'expense']);
-                });
-            })->orderBy('id');
-            return Datatables::of($transactions)
-                ->addColumn(
-                    'action',
-                    function ($row) use ($is_admin, $can_print_payment_vouchers, $is_superadmin) {
-                        if (($is_admin || $can_print_payment_vouchers || $is_superadmin)) {
-                            return '<button type="button" class="btn btn-primary btn-xs view_payment" style="width:100%"
-                data-href="' . action([\App\Http\Controllers\TransactionPaymentController::class, "view_payment_vouchers"], [$row->id]) . '"><i class="fa fa-print" style="padding-left: 4px;padding-right: 4px;"></i>طباعة
-                    </button>';
-                        }
-                    }
-                )->addColumn(
-                    'account_id',
-                    function ($row) {
-                        return $row->payment_account?->gl_code;
-                    }
-                )
-                ->addColumn(
-                       'voucher_number',
-                    function ($row) {
-                        return $row->transaction?->ref_no;
-                    }
-                )
-                ->addColumn(
-                    'contact_id',
-                    function ($row) {
-                        if ($row->contact) {
-                            return $row->contact->first_name ?: '';
-                        } elseif ($row->transaction) {
-                            return $row->transaction->contact ? $row->transaction->contact->first_name ?: '' : '';
-                        } else {
-                            return '';
-                        }
-                    }
-                )
-                ->editColumn('created_at', function ($row) {
-                    return $row->created_at->format('Y-m-d g:i A');
-                })
-                ->rawColumns([
-                    'voucher_number',
-                    'contact_id',
-                    'account_id',
-                    'action',
-                ])
-                ->make(true);
+            // The voucher documents (own numbering), not every payment of the business
+            return app(VoucherService::class)->dataTable($business_id, 'payment', request(), $can_print_payment_vouchers,
+                $this->accountingAllowed(['accounting.cancel_payment_vouchers']));
         }
 
-        return view('accounting::payment_vouchers.index', compact('payment_types', 'accounts', 'contacts'));
+        return view('accounting::payment_vouchers.index', compact('payment_types', 'accounts', 'from_accounts', 'contacts'));
+    }
+
+    /**
+     * Leaf (postable) accounts of the business for dropdowns.
+     */
+    private function postableAccounts($business_id, $primary_types = null)
+    {
+        return AccountingAccount::where('business_id', $business_id)
+            ->where('status', 'active')
+            ->when(! empty($primary_types), function ($q) use ($primary_types) {
+                $q->whereIn('account_primary_type', $primary_types);
+            })
+            ->whereNotExists(function ($q) {
+                $q->select(DB::raw(1))
+                    ->from('accounting_accounts as children')
+                    ->whereColumn('children.parent_account_id', 'accounting_accounts.id');
+            })
+            ->orderBy('gl_code')
+            ->get(['id', 'name', 'gl_code', 'status'])
+            ->map(function ($a) {
+                return ['id' => $a->id, 'name' => $a->name.' ('.$a->gl_code.')', 'status' => $a->status];
+            })
+            ->toArray();
     }
 
     protected function store(Request $request)
     {
+        $this->authorizeAccounting(['accounting.add_payment_vouchers']);
+
         $transaction_id = $request->input('transaction_id');
         if ($transaction_id) {
             try {
@@ -185,9 +139,8 @@ class PaymentVouchersController extends Controller
 
                     DB::beginTransaction();
                     
-                    $ref_count = $this->transactionUtil->setAndGetReferenceCount($prefix_type);
-                    //Generate reference number
-                    $inputs['payment_ref_no'] = $this->transactionUtil->generateReferenceNumber($prefix_type, $ref_count);
+                    // The payment reference is the voucher number (own payment voucher numbering)
+                    LedgerService::assertOpen($business_id, $inputs['paid_on']);
 
                     $inputs['business_id'] = $request->session()->get('business.id');
                     $inputs['document'] = $this->transactionUtil->uploadFile($request, 'document', 'documents');
@@ -201,6 +154,7 @@ class PaymentVouchersController extends Controller
 
                     if (!empty($inputs['amount'])) {
                         $tp = TransactionPayment::create($inputs);
+                        $voucher_no = app(VoucherService::class)->registerPayment('payment', $tp, $transaction->contact_id)->voucher_no;
 
                         if (!empty($request->input('denominations'))) {
                             $this->transactionUtil->addCashDenominations($tp, $request->input('denominations'));
@@ -221,13 +175,13 @@ class PaymentVouchersController extends Controller
 
                 $output = [
                     'success' => true,
-                    'msg' => __('purchase.payment_added_success'),
+                    'msg' => ! empty($voucher_no) ? __('accounting::lang.voucher_saved', ['no' => $voucher_no]) : __('purchase.payment_added_success'),
                 ];
             } catch (\Exception $e) {
                 DB::rollBack();
                 $msg = __('messages.something_went_wrong');
 
-                if (get_class($e) == \App\Exceptions\AdvanceBalanceNotAvailable::class) {
+                if (get_class($e) == \App\Exceptions\AdvanceBalanceNotAvailable::class || $e instanceof \Modules\Accounting\Exceptions\PeriodLockedException) {
                     $msg = $e->getMessage();
                 } else {
                     Log::emergency('File:' . $e->getFile() . 'Line:' . $e->getLine() . 'Message:' . $e->getMessage());
@@ -249,7 +203,9 @@ class PaymentVouchersController extends Controller
                     DB::beginTransaction();
 
                     $business_id = request()->session()->get('business.id');
+                    LedgerService::assertOpen($business_id, $this->transactionUtil->uf_date($request->input('paid_on'), true));
                     $tp = $this->transactionUtil->payContact($request);
+                    $voucher_no = app(VoucherService::class)->registerPayment('payment', $tp, $request->input('contact_id'))->voucher_no;
                     $pos_settings = !empty(session()->get('business.pos_settings')) ? json_decode(session()->get('business.pos_settings'), true) : [];
                     $enable_cash_denomination_for_payment_methods = !empty($pos_settings['enable_cash_denomination_for_payment_methods']) ? $pos_settings['enable_cash_denomination_for_payment_methods'] : [];
                     //add cash denomination
@@ -274,7 +230,7 @@ class PaymentVouchersController extends Controller
                     DB::commit();
                     $output = [
                         'success' => true,
-                        'msg' => __('purchase.payment_added_success'),
+                        'msg' => __('accounting::lang.voucher_saved', ['no' => $voucher_no]),
                     ];
                 } catch (\Exception $e) {
                     DB::rollBack();
@@ -282,52 +238,73 @@ class PaymentVouchersController extends Controller
 
                     $output = [
                         'success' => false,
-                        'msg' => 'File:' . $e->getFile() . 'Line:' . $e->getLine() . 'Message:' . $e->getMessage(),
+                        'msg' => \Modules\Accounting\Services\LedgerService::userMessage($e),
                     ];
                 }
 
                 return redirect()->back()->with(['status' => $output]);
             } else {
-                if (!auth()->user()->can('account.access')) {
-                    //temp  abort(403, 'Unauthorized action.');
-                }
-
+                // Payment to an account: the beneficiary account is debited and the paying
+                // (cash / bank) account is credited, as one balanced voucher document.
                 try {
                     $business_id = session()->get('user.business_id');
+                    $user_id = session()->get('user.id');
 
-                    $amount = $this->commonUtil->num_uf($request->input('amount'));
-                    $account_id = $request->input('account_id');
-                    $note = $request->input('note');
-                    if (!empty($amount)) {
-                        $credit_data = [
-                            'amount' => $amount,
-                            'accounting_account_id' => $account_id,
-                            'type' => 'credit',
-                            'sub_type' => 'payment_voucher',
-                            'operation_date' => $this->commonUtil->uf_date($request->input('paid_on'), true),
-                            'created_by' => session()->get('user.id'),
-                            'note' => $note,
-                        ];
-                        $credit = AccountingAccountsTransaction::query()->create($credit_data);
+                    $amount = (float) $this->commonUtil->num_uf($request->input('amount'));
+                    $account_id = (int) $request->input('account_id');
+                    $from_account = (int) $request->input('from_account');
 
-                        $from_account = $request->input('from_account');
-                        if (!empty($from_account)) {
-                            $debit_data = $credit_data;
-                            $debit_data['type'] = 'debit';
-                            $debit_data['accounting_account_id'] = $from_account;
-                            $debit_data['transaction_id'] = $credit->id;
-
-                            $debit = AccountingAccountsTransaction::query()->create($debit_data);
-
-                            $credit->transaction_id = $debit->id;
-
-                            $credit->save();
-                        }
+                    if (empty($from_account)) {
+                        throw new \InvalidArgumentException(__('accounting::lang.voucher_from_account_required'));
                     }
+                    if ($account_id === $from_account) {
+                        throw new \InvalidArgumentException(__('accounting::lang.transfer_same_account'));
+                    }
+                    if ($amount <= 0) {
+                        throw new \InvalidArgumentException(__('accounting::lang.transfer_invalid_amount'));
+                    }
+                    $this->accountingUtil->assertPostableAccount($business_id, $account_id);
+                    $this->accountingUtil->assertPostableAccount($business_id, $from_account);
+
+                    $operation_date = $this->commonUtil->uf_date($request->input('paid_on'), true);
+                    if (empty($operation_date)) {
+                        throw new \InvalidArgumentException(__('accounting::lang.transfer_invalid_date'));
+                    }
+
+                    DB::beginTransaction();
+
+                    $mapping = new AccountingAccTransMapping();
+                    $mapping->business_id = $business_id;
+                    $mapping->ref_no = app(VoucherService::class)->nextNumber($business_id, 'payment');
+                    $mapping->type = 'payment_voucher';
+                    $mapping->note = $request->input('note');
+                    $mapping->created_by = $user_id;
+                    $mapping->operation_date = $operation_date;
+                    $mapping->save();
+
+                    $line = [
+                        'acc_trans_mapping_id' => $mapping->id,
+                        'amount' => $amount,
+                        'sub_type' => 'payment_voucher',
+                        'operation_date' => $operation_date,
+                        'created_by' => $user_id,
+                        'note' => $request->input('note'),
+                    ];
+                    AccountingAccountsTransaction::create($line + ['accounting_account_id' => $account_id, 'type' => 'debit']);
+                    AccountingAccountsTransaction::create($line + ['accounting_account_id' => $from_account, 'type' => 'credit']);
+                    app(VoucherService::class)->registerMapping('payment', $mapping, $account_id, $from_account, $amount);
+
+                    DB::commit();
 
                     $output = [
                         'success' => true,
-                        'msg' => __('account.deposited_successfully'),
+                        'msg' => __('accounting::lang.payment_voucher_saved', ['ref' => $mapping->ref_no]),
+                    ];
+                } catch (\InvalidArgumentException $e) {
+                    DB::rollBack();
+                    $output = [
+                        'success' => false,
+                        'msg' => $e->getMessage(),
                     ];
                 } catch (\Exception $e) {
                     DB::rollBack();
@@ -335,7 +312,7 @@ class PaymentVouchersController extends Controller
 
                     $output = [
                         'success' => false,
-                        'msg' => __('messages.something_went_wrong'),
+                        'msg' => \Modules\Accounting\Services\LedgerService::userMessage($e),
                     ];
                 }
 
@@ -346,15 +323,24 @@ class PaymentVouchersController extends Controller
 
     protected function loadNeededData(Request $request)
     {
+        $business_id = $request->session()->get('user.business_id');
+
+        $this->authorizeAccounting(['accounting.add_payment_vouchers', 'accounting.payment_vouchers']);
+
         if ($request->contact_id) {
-            $contact = Contact::query()->where('id', $request->contact_id)->first();
+            $contact = Contact::where('business_id', $business_id)->where('id', $request->contact_id)->first();
             if ($contact) {
-                $trans = $contact->transactions->whereIn('payment_status', ['due', 'partial'])->toArray();
+                $trans = Transaction::where('business_id', $business_id)
+                    ->where('contact_id', $contact->id)
+                    ->whereIn('payment_status', ['due', 'partial'])
+                    ->get(['id', 'type', 'ref_no', 'invoice_no', 'final_total', 'payment_status'])
+                    ->toArray();
+
                 return response()->json(['success' => true, 'trans' => $trans], 200);
             }
         }
         if ($request->transaction_id) {
-            $transaction = Transaction::query()->where('id', $request->transaction_id)->first();
+            $transaction = Transaction::where('business_id', $business_id)->where('id', $request->transaction_id)->first();
             if ($transaction) {
                 $transactionUtil = new TransactionUtil();
                 $paid_amount = $transactionUtil->getTotalPaid($request->transaction_id);

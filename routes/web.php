@@ -54,6 +54,7 @@ use App\Http\Controllers\SellReturnController;
 use App\Http\Controllers\ShishaInvoiceCleanupController;
 use App\Http\Controllers\BusinessSupportTicketController;
 use App\Http\Controllers\StockAdjustmentController;
+use App\Http\Controllers\StockCountController;
 use App\Http\Controllers\StockTransferController;
 use App\Http\Controllers\TaxonomyController;
 use App\Http\Controllers\TaxRateController;
@@ -383,6 +384,19 @@ Route::middleware(['setData', 'auth', 'SetSessionData', 'language', 'timezone', 
     Route::get('/stock-adjustments/remove-expired-stock/{purchase_line_id}', [StockAdjustmentController::class, 'removeExpiredStock']);
     Route::post('/stock-adjustments/get_product_row', [StockAdjustmentController::class, 'getProductRow']);
     Route::resource('stock-adjustments', StockAdjustmentController::class);
+
+    // Stocktake variances
+    Route::get('/stock-counts/import', [StockCountController::class, 'importForm']);
+    Route::get('/stock-counts/import/template', [StockCountController::class, 'importTemplate']);
+    Route::post('/stock-counts/import', [StockCountController::class, 'importStore']);
+    Route::get('/stock-counts/{id}/print', [StockCountController::class, 'printCount']);
+    Route::get('/stock-counts/{id}/export', [StockCountController::class, 'export']);
+    Route::post('/stock-counts/{id}/import', [StockCountController::class, 'import']);
+    Route::post('/stock-counts/{id}/lines', [StockCountController::class, 'saveLines']);
+    Route::post('/stock-counts/{id}/scan', [StockCountController::class, 'scan']);
+    Route::post('/stock-counts/{id}/approve', [StockCountController::class, 'approve']);
+    Route::post('/stock-counts/{id}/cancel', [StockCountController::class, 'cancel']);
+    Route::resource('stock-counts', StockCountController::class)->only(['index', 'create', 'store', 'show', 'destroy']);
 
     Route::get('/cash-register/register-details', [CashRegisterController::class, 'getRegisterDetails']);
     Route::get('/cash-register/close-register/{id?}', [CashRegisterController::class, 'getCloseRegister']);

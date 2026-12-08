@@ -495,17 +495,46 @@
         });
 
         $(document).on('click', 'button.accounting_reset_data', function() {
+            var href = $(this).data('href');
             swal({
                 title: LANG.sure,
                 icon: 'warning',
-                text: "@lang('accounting::lang.reset_help_txt')",
+                text: "@lang('accounting::lang.reset_help_txt')" + "\n\n" + "@lang('accounting::lang.reset_enter_password')",
+                content: {
+                    element: 'input',
+                    attributes: {
+                        type: 'password',
+                        placeholder: "@lang('accounting::lang.password')",
+                    },
+                },
                 buttons: true,
                 dangerMode: true,
-            }).then(willDelete => {
-                if (willDelete) {
-                    var href = $(this).data('href');
-                    window.location.href = href;
+            }).then(password => {
+                if (!password) {
+                    return;
                 }
+                $.ajax({
+                    method: 'POST',
+                    url: href,
+                    dataType: 'json',
+                    data: {
+                        password: password,
+                        _token: '{{ csrf_token() }}'
+                    },
+                    success: function(result) {
+                        if (result.success) {
+                            toastr.success(result.msg);
+                            setTimeout(function() {
+                                window.location.reload();
+                            }, 1000);
+                        } else {
+                            toastr.error(result.msg);
+                        }
+                    },
+                    error: function() {
+                        toastr.error(LANG.something_went_wrong || 'Error');
+                    }
+                });
             });
         });
     </script>

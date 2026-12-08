@@ -340,9 +340,19 @@ class StockAdjustmentController extends Controller
                 DB::beginTransaction();
 
                 $stock_adjustment = Transaction::where('id', $id)
+                                    ->where('business_id', request()->session()->get('user.business_id'))
                                     ->where('type', 'stock_adjustment')
                                     ->with(['stock_adjustment_lines'])
-                                    ->first();
+                                    ->firstOrFail();
+
+                // The shortage of a stocktake is undone only by cancelling the stocktake
+                if ($stock_adjustment->sub_type == \App\Services\StockCountService::SUB_TYPE) {
+                    DB::rollBack();
+
+                    return ['success' => 0,
+                        'msg' => __('stock_count.adjustment_locked', ['ref' => $stock_adjustment->ref_no]),
+                    ];
+                }
 
                 //Add deleted product quantity to available quantity
                 $stock_adjustment_lines = $stock_adjustment->stock_adjustment_lines;

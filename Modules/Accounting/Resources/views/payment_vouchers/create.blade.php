@@ -69,6 +69,23 @@
                             </div>
                         </div>
                     </div>
+                    <div class="col-md-4">
+                        <div class="form-group">
+                            {!! Form::label("from_account" , __('accounting::lang.voucher_from_account') . ':*') !!}
+                            <div class="input-group">
+                              <span class="input-group-addon">
+                                <i class="fas fa-university"></i>
+                              </span>
+                                <select class="form-control select2" disabled name="from_account"
+                                        id="from_account" style="width: 100%">
+                                    <option value="">@lang('messages.please_select')</option>
+                                    @foreach($from_accounts as $account)
+                                        <option value="{{$account['id']}}">{{$account['name']}}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                        </div>
+                    </div>
 
                     <div class="col-md-12">
                         <div class="col-md-12">

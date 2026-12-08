@@ -109,6 +109,7 @@ return [
     'zatca_rejected' => 'رفضت هيئة الزكاة الفاتورة دون تفاصيل إضافية',
     'failed_to_process_sale' => 'Failed to process sale for ZATCA integration: :error',
     'zatca_gateway_unavailable' => 'بوابة هيئة الزكاة غير متاحة مؤقتاً (رمز :status). الفاتورة لم تُرفض، أعد المزامنة بعد قليل.',
+    'zatca_rate_limited' => 'بوابة هيئة الزكاة أوقفت الطلبات مؤقتاً لكثرة المحاولات (1015). الفاتورة لم تُرفض. انتظر عدة دقائق، ثم زامن فاتورة واحدة كل مرة.',
     'zatca_gateway_unreachable' => 'تعذر الاتصال ببوابة هيئة الزكاة. الفاتورة لم تُرفض، أعد المزامنة بعد قليل.',
 
     'disable_description' => "Turn off Auto sync. You'll have to sync to ZATCA manually.",

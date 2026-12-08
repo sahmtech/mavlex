@@ -1007,6 +1007,15 @@ class ProductController extends Controller
                     }
                 }
 
+                // A product of a stocktake stays: the stocktake keeps its lines
+                if ($can_be_deleted && \App\StockCountLine::join('stock_counts as sc', 'sc.id', '=', 'stock_count_lines.stock_count_id')
+                    ->where('sc.business_id', $business_id)
+                    ->where('stock_count_lines.product_id', $id)
+                    ->exists()) {
+                    $can_be_deleted = false;
+                    $error_msg = __('stock_count.product_in_count');
+                }
+
                 $product = Product::where('id', $id)
                     ->where('business_id', $business_id)
                     ->with('variations')

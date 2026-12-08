@@ -17,19 +17,19 @@
         </div>
         <div class="form-group">
             {!! Form::label('from_account', __( 'lang_v1.transfer_from' ) .":*") !!}
-            {!! Form::select('from_account', [], $debit_tansaction->accounting_account_id, ['class' => 'form-control', 'required', 
+            {!! Form::select('from_account', $account_names, $from_transaction->accounting_account_id, ['class' => 'form-control accounts-dropdown', 'style' => 'width:100%', 'required', 
                 'placeholder' => __('messages.please_select') ]); !!}
         </div>
 
         <div class="form-group">
             {!! Form::label('to_account', __( 'account.transfer_to' ) .":*") !!}
-            {!! Form::select('to_account', [], $credit_tansaction->accounting_account_id, ['class' => 'form-control', 'required', 
+            {!! Form::select('to_account', $account_names, $to_transaction->accounting_account_id, ['class' => 'form-control accounts-dropdown', 'style' => 'width:100%', 'required', 
                 'placeholder' => __('messages.please_select') ]); !!}
         </div>
 
         <div class="form-group">
             {!! Form::label('amount', __( 'sale.amount' ) .":*") !!}
-            {!! Form::text('amount', @num_format($debit_tansaction->amount), ['class' => 'form-control input_number', 
+            {!! Form::text('amount', @num_format($from_transaction->amount), ['class' => 'form-control input_number', 
                 'required','placeholder' => __( 'sale.amount' ) ]); !!}
         </div>
 

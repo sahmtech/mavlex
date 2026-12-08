@@ -11,6 +11,11 @@ class AccountingMappingSettingAutoMigration extends Model
     use HasFactory;
 
     protected $fillable = ['name','business_id', 'type', 'status', 'payment_status', 'method', 'active', 'created_by', 'location_id'];
+    public function lines()
+    {
+        return $this->hasMany(AccountingAccTransMappingSettingAutoMigration::class, 'mapping_setting_id');
+    }
+
 
     public function businessLocation()
     {

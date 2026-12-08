@@ -27,13 +27,23 @@
                 ]) !!}
             </div>
         </div>
+        <div class="col-md-3">
+            <div class="form-group">
+                {!! Form::label('cost_center_filter', __('accounting::lang.branch_or_cost_center') . ':') !!}
+                {!! Form::select('cost_center_filter', $cost_centers, $cost_center_id, [
+                    'class' => 'form-control',
+                    'id' => 'cost_center_filter',
+                    'placeholder' => __('accounting::lang.all_branches'),
+                ]) !!}
+            </div>
+        </div>
 
         <div class="col-md-12">
 
             <div class="box box-default">
                 <div class="box-header with-border text-center">
                     <h2 class="box-title">@lang('accounting::lang.income_list')</h2>
-                    <p>{{ @format_date($start_date) }} ~ {{ @format_date($end_date) }}</p>
+                    <p>{{ @format_date($start_date) }} ~ {{ @format_date($end_date) }}@if ($cost_center_id) &nbsp;|&nbsp; {{ $cost_centers[$cost_center_id] }}@endif</p>
                 </div>
 
                 <div class="box-body">
@@ -153,18 +163,10 @@
                                     <td><strong>@format_currency($data->total_other_expense)</strong></td>
                                 </tr>
 
-                                <!-- Income Before Tax and Final Total -->
-                                <tr class="bg-success">
-                                    <td><strong>@lang('accounting::lang.income_before_tax')</strong></td>
-                                    <td><strong>@format_currency($data->income_before_tax)</strong></td>
-                                </tr>
-                                <tr class="bg-light">
-                                    <td><strong>@lang('accounting::lang.autoMigration.tax_amount')</strong></td>
-                                    <td><strong>@format_currency($data->tax_amount)</strong></td>
-                                </tr>
-                                <tr class="bg-success">
-                                    <td><strong>@lang('accounting::lang.autoMigration.final_total')</strong></td>
-                                    <td><strong>@format_currency($data->income_before_tax - $data->tax_amount)</strong></td>
+                                <!-- Net profit (before zakat / income tax) -->
+                                <tr class="bg-success" style="font-size: 16px">
+                                    <td><strong>{{ $data->net_income >= 0 ? __('accounting::lang.net_profit') : __('accounting::lang.net_loss') }}</strong></td>
+                                    <td><strong>@format_currency($data->net_income)</strong></td>
                                 </tr>
                             </tbody>
                         </table>
@@ -190,6 +192,14 @@
                     apply_filter();
                 }
             );
+            $('#cost_center_filter').on('change', function() {
+                var picker = $('#date_range_filter').data('daterangepicker');
+                const urlParams = new URLSearchParams(window.location.search);
+                urlParams.set('start_date', picker.startDate.format('YYYY-MM-DD'));
+                urlParams.set('end_date', picker.endDate.format('YYYY-MM-DD'));
+                urlParams.set('cost_center_id', $(this).val() || '');
+                window.location.search = urlParams;
+            });
             $('#date_range_filter').on('cancel.daterangepicker', function(ev, picker) {
                 $('#date_range_filter').val('');
                 apply_filter();
@@ -207,6 +217,7 @@
                 const urlParams = new URLSearchParams(window.location.search);
                 urlParams.set('start_date', start);
                 urlParams.set('end_date', end);
+                urlParams.set('cost_center_id', $('#cost_center_filter').val() || '');
                 window.location.search = urlParams;
             }
 

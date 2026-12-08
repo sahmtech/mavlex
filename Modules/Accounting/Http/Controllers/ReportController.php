@@ -2,9 +2,10 @@
 
 namespace Modules\Accounting\Http\Controllers;
 
+use Modules\Accounting\Http\Controllers\Concerns\AuthorizesAccounting;
+
 use App\BusinessLocation;
 use App\Contact;
-use App\TaxRate;
 use App\Utils\BusinessUtil;
 use App\Utils\ModuleUtil;
 use Illuminate\Support\Facades\DB;
@@ -14,11 +15,15 @@ use Illuminate\Support\Facades\Lang;
 use Illuminate\Http\Request;
 use Modules\Accounting\Entities\AccountingAccount;
 use Modules\Accounting\Entities\AccountingAccountType;
+use Modules\Accounting\Entities\CostCenter;
 use Modules\Accounting\Utils\AccountingUtil;
+use Modules\Accounting\Utils\FinancialReports;
 use Yajra\DataTables\Facades\DataTables;
 
 class ReportController extends Controller
 {
+    use AuthorizesAccounting;
+
     protected $accountingUtil;
 
     protected $businessUtil;
@@ -47,13 +52,7 @@ class ReportController extends Controller
     {
         $business_id = request()->session()->get('user.business_id');
 
-        if (
-            ! (auth()->user()->can('superadmin') ||
-                $this->moduleUtil->hasThePermissionInSubscription($business_id, 'accounting_module')) ||
-            ! (auth()->user()->can('accounting.view_reports'))
-        ) {
-            abort(403, 'Unauthorized action.');
-        }
+        $this->authorizeAccounting(['accounting.view_reports']);
 
         $first_account = AccountingAccount::where('business_id', $business_id)
             ->where('status', 'active')
@@ -75,378 +74,211 @@ class ReportController extends Controller
     }
 
     /**
-     * Trial Balance
-     *
-     * @return Response
+     * Trial balance: balance before the period, movements of the period and closing balance of
+     * each account. Parent accounts (level filter) show the totals of their children.
      */
-    // public function trialBalance()
-    // {
-    //     $business_id = request()->session()->get('user.business_id');
-
-    //     if (! (auth()->user()->can('superadmin') ||
-    //         $this->moduleUtil->hasThePermissionInSubscription($business_id, 'accounting_module')) ||
-    //         ! (auth()->user()->can('accounting.view_reports'))) {
-    //         abort(403, 'Unauthorized action.');
-    //     }
-
-    //     if (! empty(request()->start_date) && ! empty(request()->end_date)) {
-    //         $start_date = request()->start_date;
-    //         $end_date = request()->end_date;
-    //     } else {
-    //         $fy = $this->businessUtil->getCurrentFinancialYear($business_id);
-    //         $start_date = $fy['start'];
-    //         $end_date = $fy['end'];
-    //     }
-
-    //     $accounts = AccountingAccount::join('accounting_accounts_transactions as AAT',
-    //                             'AAT.accounting_account_id', '=', 'accounting_accounts.id')
-    //                         ->where('business_id', $business_id)
-    //                         ->whereDate('AAT.operation_date', '>=', $start_date)
-    //                         ->whereDate('AAT.operation_date', '<=', $end_date)
-    //                         ->select(
-    //                             DB::raw("SUM(IF(AAT.type = 'credit', AAT.amount, 0)) as credit_balance"),
-    //                             DB::raw("SUM(IF(AAT.type = 'debit', AAT.amount, 0)) as debit_balance"),
-    //                             'accounting_accounts.name'
-    //                         )
-    //                         ->groupBy('accounting_accounts.name')
-    //                         ->get();
-
-    //     return view('accounting::report.trial_balance')
-    //         ->with(compact('accounts', 'start_date', 'end_date'));
-    // }
-
-
     public function trialBalance(Request $request)
     {
-
-        $account_types = AccountingAccountType::accounting_primary_type();
-        $accounts_array = [];
-        foreach ($account_types as $key => $account_type) {
-            $accounts_array[$key] =
-                $account_type['label'];
-        }
+        $this->authorizeAccounting(['accounting.view_reports']);
 
         $business_id = request()->session()->get('user.business_id');
+        $reports = app(FinancialReports::class);
+        $accounts = $reports->accounts($business_id);
 
-        $with_zero_balances = $request->input('with_zero_balances', 0);
+        if (! request()->ajax()) {
+            $accounts_array = [];
+            foreach (AccountingAccountType::accounting_primary_type() as $key => $account_type) {
+                $accounts_array[$key] = $account_type['label'];
+            }
+            $levelsArray = [null => __('accounting::lang.posting_accounts_only')];
+            for ($i = 1; $i <= max(1, (int) $accounts->max('depth')); $i++) {
+                $levelsArray[$i] = __('accounting::lang.level_n', ['level' => $i]);
+            }
+            $period = $reports->period($business_id);
 
-        $aggregated = $request->input('aggregated', 0);
-
-        $choose_accounts_select = $request->input('choose_accounts_select');
-
-        $level_filter = $request->input('level_filter');
-
-        $max_levels = AccountingAccount::where('accounting_accounts.business_id', $business_id)
-            ->pluck('gl_code')->toArray();
-
-        $lengths = array_map(function ($length) {
-            return str_replace(".", "", $length);
-        }, $max_levels);
-
-        $levels = strlen(max($lengths));
-
-        $levelsArray = [];
-        for ($i = 1; $i <= $levels; $i++) {
-            $levelsArray[$i] = $i;
+            return view('accounting::report.trial_balance')
+                ->with(compact('levelsArray', 'accounts_array', 'period'));
         }
 
-        $levelsArray = [null => __('lang_v1.all')] + $levelsArray;
+        $period = $reports->period($business_id, $request->input('start_date'), $request->input('end_date'));
+        $with_zero_balances = (int) $request->input('with_zero_balances', 0) === 1;
+        $aggregated = (int) $request->input('aggregated', 0) === 1;
+        $level = $aggregated ? 1 : (int) $request->input('level_filter');
+        $types = array_filter((array) $request->input('choose_accounts_select', []));
 
-        if (!empty(request()->start_date) && !empty(request()->end_date)) {
-            $start_date = request()->input('start_date');
-            $end_date =  request()->input('end_date');
-        } else {
-            $fy = $this->businessUtil->getCurrentFinancialYear($business_id);
-            $start_date = $fy['start'];
-            $end_date = $fy['end'];
-        }
+        $reports->rollUp($accounts, $reports->movements($business_id, $period['start'], $period['end']));
 
-        if (! $with_zero_balances) {
-            $accounts = AccountingAccount::join(
-                'accounting_accounts_transactions as AAT',
-                'AAT.accounting_account_id',
-                '=',
-                'accounting_accounts.id'
-            )
-                ->where(function ($query) use ($start_date, $end_date) {
-                    $query->where(function ($query) use ($start_date, $end_date) {
-                        $query->where('AAT.sub_type', '!=', 'opening_balance')
-                            ->whereDate('AAT.operation_date', '>=', $start_date)
-                            ->whereDate('AAT.operation_date', '<=', $end_date);
-                    })
-                        ->orWhere(function ($query) use ($start_date, $end_date) {
-                            $query->where('AAT.sub_type', 'opening_balance')
-                                ->whereYear('AAT.operation_date', '>=', date('Y', strtotime($start_date)))
-                                ->whereYear('AAT.operation_date', '<=', date('Y', strtotime($end_date)));
-                        });
-                });
-        } else {
-            $accounts = AccountingAccount::leftJoin(
-                'accounting_accounts_transactions as AAT',
-                function ($join) use ($start_date, $end_date) {
-                    $join->on('AAT.accounting_account_id', '=', 'accounting_accounts.id')
-                        ->where(function ($query) use ($start_date, $end_date) {
-                            $query->where('AAT.sub_type', '!=', 'opening_balance')
-                                ->whereBetween('AAT.operation_date', [$start_date, $end_date]);
-                        })
-                        ->orWhere(function ($query) use ($start_date, $end_date) {
-                            $query->where('AAT.sub_type', 'opening_balance')
-                                ->whereYear('AAT.operation_date', '>=', date('Y', strtotime($start_date)))
-                                ->whereYear('AAT.operation_date', '<=', date('Y', strtotime($end_date)));
-                        });
+        $rows = [];
+        $totals = array_fill_keys(['od', 'oc', 'pd', 'pc', 'cd', 'cc'], 0);
+        $check = array_fill_keys(['od', 'oc', 'pd', 'pc', 'cd', 'cc'], 0);
+        foreach ($accounts as $account) {
+            $opening = round($account->od - $account->oc, 2);
+            $closing = round($opening + $account->pd - $account->pc, 2);
+            // "+ 0" turns -0 into 0
+            $values = [
+                'od' => $opening > 0 ? $opening : 0, 'oc' => $opening < 0 ? -$opening + 0 : 0,
+                'pd' => round($account->pd, 2) + 0, 'pc' => round($account->pc, 2) + 0,
+                'cd' => $closing > 0 ? $closing : 0, 'cc' => $closing < 0 ? -$closing + 0 : 0,
+            ];
+
+            // The balance check always covers the whole ledger (main accounts)
+            if ($account->depth == 1) {
+                foreach ($values as $key => $value) {
+                    $check[$key] += $value;
                 }
-            );
+            }
+
+            $shown = $level > 0
+                ? ($account->depth == $level || ($account->depth < $level && $account->is_leaf))
+                : $account->is_leaf;
+            if (! $shown || (! empty($types) && ! $this->matchesPrimaryType($account->account_primary_type, $types))) {
+                continue;
+            }
+            if (! $with_zero_balances && array_sum($values) == 0) {
+                continue;
+            }
+
+            foreach ($values as $key => $value) {
+                $totals[$key] += $value;
+            }
+            $rows[] = (object) [
+                'id' => $account->id,
+                'gl_code' => (string) $account->gl_code,
+                'name' => $account->name,
+                'depth' => $account->depth,
+                'is_leaf' => $account->is_leaf,
+                'debit_opening_balance' => $values['od'],
+                'credit_opening_balance' => $values['oc'],
+                'debit_balance' => $values['pd'],
+                'credit_balance' => $values['pc'],
+                'closing_debit_balance' => $values['cd'],
+                'closing_credit_balance' => $values['cc'],
+            ];
         }
+        usort($rows, fn ($a, $b) => strcmp($a->gl_code, $b->gl_code));
 
-        $accounts->when($choose_accounts_select, function ($query, $choose_accounts_select) {
-            return $query->where(function ($query) use ($choose_accounts_select) {
-                foreach ($choose_accounts_select as $type) {
-                    $query->orWhere('accounting_accounts.account_primary_type', 'like', $type . '%');
-                }
-            });
-        })
-            ->when($level_filter, function ($query, $level_filter) {
+        $difference = round($check['cd'] - $check['cc'], 2);
+        $period_label = $this->accountingUtil->format_date($period['start']).' ~ '.$this->accountingUtil->format_date($period['end']);
+        $ledger_query = '?start_date='.$period['start'].'&end_date='.$period['end'];
 
-                return $query
-                    ->whereRaw('LENGTH(REGEXP_REPLACE(accounting_accounts.gl_code, "[0-9]", "")) = ?', [$level_filter - 1])
-                    ->orwhereRaw('LENGTH(REGEXP_REPLACE(accounting_accounts.gl_code, "[0-9]", "")) < ?', [$level_filter - 1]);
+        return DataTables::of(collect($rows))
+            ->editColumn('name', function ($row) {
+                $name = e($row->name);
+
+                return $row->is_leaf ? $name : '<b>'.$name.'</b>';
             })
-            ->where('accounting_accounts.business_id', $business_id)
+            ->addColumn('action', function ($row) use ($ledger_query) {
+                return '<button type="button" class="btn btn-info btn-xs btn-modal" data-container="#printledger" data-href="'
+                    .action([CoaController::class, 'ledgerPrint'], [$row->id]).$ledger_query.'">'
+                    .__('accounting::lang.account_statement').'</button>';
+            })
+            ->with([
+                'totalDebitOpeningBalance' => round($totals['od'], 2),
+                'totalCreditOpeningBalance' => round($totals['oc'], 2),
+                'totalDebitBalance' => round($totals['pd'], 2),
+                'totalCreditBalance' => round($totals['pc'], 2),
+                'totalClosingDebitBalance' => round($totals['cd'], 2),
+                'totalClosingCreditBalance' => round($totals['cc'], 2),
+                'period_label' => $period_label,
+                'is_balanced' => $difference == 0,
+                'balance_message' => $difference == 0 ? '' : __('accounting::lang.trial_balance_unbalanced', [
+                    'difference' => $this->accountingUtil->num_f(abs($difference), true),
+                    'debit' => $this->accountingUtil->num_f($check['cd'], true),
+                    'credit' => $this->accountingUtil->num_f($check['cc'], true),
+                ]),
+            ])
+            ->rawColumns(['name', 'action'])
+            ->make(true);
+    }
 
-            ->select(
-                DB::raw("IF($aggregated = 1, accounting_accounts.account_primary_type, accounting_accounts.name) as name"),
-                DB::raw("SUM(IF(AAT.type = 'credit' AND AAT.sub_type != 'opening_balance', AAT.amount, 0)) as credit_balance"),
-                DB::raw("SUM(IF(AAT.type = 'debit' AND AAT.sub_type != 'opening_balance', AAT.amount, 0)) as debit_balance"),
-                DB::raw("IFNULL((SELECT AAT.amount FROM accounting_accounts_transactions as AAT 
-            WHERE AAT.accounting_account_id = accounting_accounts.id 
-            AND AAT.sub_type = 'opening_balance'
-            AND AAT.type = 'credit'
-            ORDER BY AAT.operation_date ASC 
-            LIMIT 1), 0) as credit_opening_balance"),
-                DB::raw("IFNULL((SELECT AAT.amount FROM accounting_accounts_transactions as AAT 
-            WHERE AAT.accounting_account_id = accounting_accounts.id 
-            AND AAT.sub_type = 'opening_balance'
-            AND AAT.type = 'debit'
-            ORDER BY AAT.operation_date ASC LIMIT 1), 0) as debit_opening_balance"),
-                'AAT.sub_type as sub_type',
-                'AAT.type as type',
-                'accounting_accounts.gl_code',
-                'accounting_accounts.id'
-            )
-            /* ->when($level_filter, function ($query, $level_filter) {
-                return $query->havingRaw('code_length <= ?', [$level_filter - 1]);
-            }) */
-            ->groupBy(
-                'name',
-            )
-            ->orderBy('accounting_accounts.gl_code');
-
-        if ($aggregated) {
-            $aggregatedAccounts = [];
-            foreach ($accounts->get() as $account) {
-
-                $groupKey = $account->name;
-                if (!isset($aggregatedAccounts[$groupKey])) {
-                    $aggregatedAccounts[$groupKey] =  (object) [
-                        'name' => Lang::has('accounting::lang.' . $groupKey) ? __('accounting::lang.' . $groupKey) : $groupKey,
-                        'gl_code' => $account->gl_code[0],
-                        'credit_balance' => 0,
-                        'debit_balance' => 0,
-                        'credit_opening_balance' => 0,
-                        'debit_opening_balance' => 0,
-                    ];
-                }
-                $aggregatedAccounts[$groupKey]->credit_balance += $account->credit_balance;
-                $aggregatedAccounts[$groupKey]->debit_balance += $account->debit_balance;
-                $aggregatedAccounts[$groupKey]->credit_opening_balance += $account->credit_opening_balance;
-                $aggregatedAccounts[$groupKey]->debit_opening_balance += $account->debit_opening_balance;
+    /** "expense" also matches "expenses" (filter values of the account type select) */
+    protected function matchesPrimaryType($primary_type, array $types)
+    {
+        foreach ($types as $type) {
+            if (str_starts_with((string) $primary_type, (string) $type)) {
+                return true;
             }
-            $accounts = $aggregatedAccounts;
         }
 
-
-        if (request()->ajax()) {
-
-            $totalDebitOpeningBalance = 0;
-            $totalCreditOpeningBalance = 0;
-            $totalClosingDebitBalance = 0;
-            $totalClosingCreditBalance = 0;
-            $totalDebitBalance = 0;
-            $totalCreditBalance = 0;
-
-            foreach ($aggregated ? $accounts : $accounts->get() as $account) {
-                $totalDebitOpeningBalance += $account->debit_opening_balance;
-                $totalCreditOpeningBalance += $account->credit_opening_balance;
-                $totalDebitBalance += $account->debit_balance;
-                $totalCreditBalance += $account->credit_balance;
-
-                $closing_balance = $this->calculateClosingBalance($account);
-                $totalClosingDebitBalance += $closing_balance['closing_debit_balance'];
-                $totalClosingCreditBalance += $closing_balance['closing_credit_balance'];
-            }
-
-            return DataTables::of($accounts)
-                ->editColumn('gl_code', function ($account) {
-                    return $account->gl_code;
-                })
-                ->editColumn('name', function ($account) {
-                    return $account->name;
-                })
-                ->editColumn('debit_opening_balance', function ($account) {
-                    return $account->debit_opening_balance;
-                })
-                ->editColumn('credit_opening_balance', function ($account) {
-                    return $account->credit_opening_balance;
-                })
-                ->editColumn('debit_balance', function ($account) {
-                    return $account->debit_balance;
-                })
-                ->editColumn('credit_balance', function ($account) {
-                    return $account->credit_balance;
-                })
-                ->addColumn('closing_debit_balance', function ($account) {
-                    $closing_balance = $this->calculateClosingBalance($account);
-                    return $closing_balance['closing_debit_balance'];
-                })
-                ->addColumn('closing_credit_balance', function ($account) {
-                    $closing_balance = $this->calculateClosingBalance($account);
-                    return $closing_balance['closing_credit_balance'];
-                })
-                ->addColumn('action', function ($account) use ($aggregated) {
-                    $html = ' ';
-                    if (! $aggregated) {
-                        $html =
-                            '<div class="btn-group">
-                                <button type="button" class="btn btn-info btn-xs" >' . '
-                                    <a class=" btn-modal text-white" data-container="#printledger"
-                                        data-href="' . action('\Modules\Accounting\Http\Controllers\CoaController@ledgerPrint', [$account->id]) . '"
-                                    >
-                                        ' . __("accounting::lang.account_statement") . '
-                                    </a>
-                                </button>
-                            </div>';
-                    }
-                    return $html;
-                })
-                ->with([
-                    'totalDebitOpeningBalance' => $totalDebitOpeningBalance,
-                    'totalCreditOpeningBalance' => $totalCreditOpeningBalance,
-                    'totalDebitBalance' => $totalDebitBalance,
-                    'totalCreditBalance' => $totalCreditBalance,
-                    'totalClosingDebitBalance' => $totalClosingDebitBalance,
-                    'totalClosingCreditBalance' => $totalClosingCreditBalance,
-                ])
-                ->make(true);
-        }
-
-
-        return view('accounting::report.trial_balance')
-            ->with(compact('levelsArray', 'accounts_array'));
+        return false;
     }
 
     /**
-     * Trial Balance
-     *
-     * @return Response
+     * Balance sheet at a date: cumulative balances from the beginning, with the profit of
+     * previous years and of the current financial year in equity.
      */
     public function balanceSheet()
     {
         $business_id = request()->session()->get('user.business_id');
 
-        if (
-            ! (auth()->user()->can('superadmin') ||
-                $this->moduleUtil->hasThePermissionInSubscription($business_id, 'accounting_module')) ||
-            ! (auth()->user()->can('accounting.view_reports'))
-        ) {
-            abort(403, 'Unauthorized action.');
+        $this->authorizeAccounting(['accounting.view_reports']);
+
+        $reports = app(FinancialReports::class);
+        $as_of = $reports->validDate(request()->input('end_date')) ?: \Carbon::now()->format('Y-m-d');
+        $fy_start = $reports->financialYearStart($business_id, $as_of);
+
+        $accounts = $reports->accounts($business_id);
+        $max_level = max(1, (int) $accounts->max('depth'));
+        $level = (int) request()->input('level', min(3, $max_level));
+        $level = max(1, min($level, $max_level));
+
+        // Opening part = before the financial year, period part = the financial year up to the date
+        $reports->rollUp($accounts, $reports->movements($business_id, $fy_start, $as_of));
+
+        $sections = [];
+        $totals = ['asset' => 0, 'liability' => 0, 'equity' => 0];
+        foreach (array_keys($totals) as $type) {
+            $rows = [];
+            foreach ($accounts->where('account_primary_type', $type)->sortBy(fn ($a) => (string) $a->gl_code) as $account) {
+                $balance = round(FinancialReports::natural($account, $account->od + $account->pd, $account->oc + $account->pc), 2);
+                if ($account->depth == 1 || (empty($account->parent_account_id))) {
+                    $totals[$type] += $balance;
+                }
+                if ($account->depth > $level || $balance == 0) {
+                    continue;
+                }
+                $rows[] = (object) [
+                    'gl_code' => $account->gl_code,
+                    'name' => $account->name,
+                    'depth' => $account->depth,
+                    'is_leaf' => $account->is_leaf || $account->depth == $level,
+                    'balance' => $balance,
+                ];
+            }
+            $sections[$type] = $rows;
         }
 
-        if (! empty(request()->start_date) && ! empty(request()->end_date)) {
-            $start_date = request()->start_date;
-            $end_date = request()->end_date;
-        } else {
-            $fy = $this->businessUtil->getCurrentFinancialYear($business_id);
-            $start_date = $fy['start'];
-            $end_date = $fy['end'];
+        // Profit = income - expenses of the profit and loss accounts (main accounts only)
+        $previous_profit = 0;
+        $current_profit = 0;
+        foreach ($accounts->filter(fn ($a) => $a->depth == 1 && in_array($a->account_primary_type, FinancialReports::PROFIT_LOSS_TYPES)) as $account) {
+            $previous_profit += $account->oc - $account->od;
+            $current_profit += $account->pc - $account->pd;
+        }
+        $previous_profit = round($previous_profit, 2);
+        $current_profit = round($current_profit, 2);
+
+        $total_assets = round($totals['asset'], 2);
+        $total_liabilities = round($totals['liability'], 2);
+        $total_equity = round($totals['equity'] + $previous_profit + $current_profit, 2);
+        $difference = round($total_assets - $total_liabilities - $total_equity, 2);
+
+        $levels = [];
+        for ($i = 1; $i <= $max_level; $i++) {
+            $levels[$i] = __('accounting::lang.level_n', ['level' => $i]);
         }
 
-        $balance_formula = $this->accountingUtil->balanceFormula();
-
-        $assets = AccountingAccount::join(
-            'accounting_accounts_transactions as AAT',
-            'AAT.accounting_account_id',
-            '=',
-            'accounting_accounts.id'
-        )
-            ->join(
-                'accounting_account_types as AATP',
-                'AATP.id',
-                '=',
-                'accounting_accounts.account_sub_type_id'
-            )
-            ->whereDate('AAT.operation_date', '>=', $start_date)
-            ->whereDate('AAT.operation_date', '<=', $end_date)
-            ->select(DB::raw($balance_formula), 'accounting_accounts.name', 'AATP.name as sub_type')
-            ->where('accounting_accounts.business_id', $business_id)
-            ->whereIn('accounting_accounts.account_primary_type', ['asset'])
-            ->groupBy('accounting_accounts.name')
-            ->get();
-
-        $liabilities = AccountingAccount::join(
-            'accounting_accounts_transactions as AAT',
-            'AAT.accounting_account_id',
-            '=',
-            'accounting_accounts.id'
-        )
-            ->join(
-                'accounting_account_types as AATP',
-                'AATP.id',
-                '=',
-                'accounting_accounts.account_sub_type_id'
-            )
-            ->whereDate('AAT.operation_date', '>=', $start_date)
-            ->whereDate('AAT.operation_date', '<=', $end_date)
-            ->select(DB::raw($balance_formula), 'accounting_accounts.name', 'AATP.name as sub_type')
-            ->where('accounting_accounts.business_id', $business_id)
-            ->whereIn('accounting_accounts.account_primary_type', ['liability'])
-            ->groupBy('accounting_accounts.name')
-            ->get();
-
-        $equities = AccountingAccount::join(
-            'accounting_accounts_transactions as AAT',
-            'AAT.accounting_account_id',
-            '=',
-            'accounting_accounts.id'
-        )
-            ->join(
-                'accounting_account_types as AATP',
-                'AATP.id',
-                '=',
-                'accounting_accounts.account_sub_type_id'
-            )
-            ->whereDate('AAT.operation_date', '>=', $start_date)
-            ->whereDate('AAT.operation_date', '<=', $end_date)
-            ->select(DB::raw($balance_formula), 'accounting_accounts.name', 'AATP.name as sub_type')
-            ->where('accounting_accounts.business_id', $business_id)
-            ->whereIn('accounting_accounts.account_primary_type', ['equity'])
-            ->groupBy('accounting_accounts.name')
-            ->get();
-
-        return view('accounting::report.balance_sheet')
-            ->with(compact('assets', 'liabilities', 'equities', 'start_date', 'end_date'));
+        return view('accounting::report.balance_sheet')->with(compact(
+            'sections', 'as_of', 'fy_start', 'level', 'levels', 'previous_profit', 'current_profit',
+            'total_assets', 'total_liabilities', 'total_equity', 'difference'
+        ));
     }
 
     public function accountReceivableAgeingReport()
     {
         $business_id = request()->session()->get('user.business_id');
 
-        if (
-            ! (auth()->user()->can('superadmin') ||
-                $this->moduleUtil->hasThePermissionInSubscription($business_id, 'accounting_module')) ||
-            ! (auth()->user()->can('accounting.view_reports'))
-        ) {
-            abort(403, 'Unauthorized action.');
-        }
+        $this->authorizeAccounting(['accounting.view_reports']);
 
         $location_id = request()->input('location_id', null);
 
@@ -462,13 +294,7 @@ class ReportController extends Controller
     {
         $business_id = request()->session()->get('user.business_id');
 
-        if (
-            ! (auth()->user()->can('superadmin') ||
-                $this->moduleUtil->hasThePermissionInSubscription($business_id, 'accounting_module')) ||
-            ! (auth()->user()->can('accounting.view_reports'))
-        ) {
-            abort(403, 'Unauthorized action.');
-        }
+        $this->authorizeAccounting(['accounting.view_reports']);
 
         $location_id = request()->input('location_id', null);
         $report_details = $this->accountingUtil->getAgeingReport(
@@ -487,13 +313,7 @@ class ReportController extends Controller
     {
         $business_id = request()->session()->get('user.business_id');
 
-        if (
-            ! (auth()->user()->can('superadmin') ||
-                $this->moduleUtil->hasThePermissionInSubscription($business_id, 'accounting_module')) ||
-            ! (auth()->user()->can('accounting.view_reports'))
-        ) {
-            abort(403, 'Unauthorized action.');
-        }
+        $this->authorizeAccounting(['accounting.view_reports']);
 
         $location_id = request()->input('location_id', null);
 
@@ -514,13 +334,7 @@ class ReportController extends Controller
     {
         $business_id = request()->session()->get('user.business_id');
 
-        if (
-            ! (auth()->user()->can('superadmin') ||
-                $this->moduleUtil->hasThePermissionInSubscription($business_id, 'accounting_module')) ||
-            ! (auth()->user()->can('accounting.view_reports'))
-        ) {
-            abort(403, 'Unauthorized action.');
-        }
+        $this->authorizeAccounting(['accounting.view_reports']);
 
         $location_id = request()->input('location_id', null);
 
@@ -538,8 +352,13 @@ class ReportController extends Controller
     }
 
 
+    /**
+     * Statement of a customer / supplier from its own ledger account(s) in the chart, with the
+     * balance before the period and the balance after each line.
+     */
     public function customersSuppliersStatement($contact_id, Request $request)
     {
+        $this->authorizeAccounting(['accounting.view_reports']);
 
         $business_id = request()->session()->get('user.business_id');
 
@@ -547,226 +366,67 @@ class ReportController extends Controller
             ->whereIn('type', ['customer', 'both', 'supplier', 'converted', 'draft', 'qualified'])
             ->findOrFail($contact_id);
 
-
-        if (!empty(request()->start_date) && !empty(request()->end_date)) {
-            $start_date = request()->start_date;
-            $end_date =  request()->end_date;
-        } else {
-            $fy = $this->businessUtil->getCurrentFinancialYear($business_id);
-            $start_date = $fy['start'];
-            $end_date = $fy['end'];
-        }
+        $account_ids = array_values(array_filter([$contact->accounting_account_id, $contact->supplier_accounting_account_id]));
+        $reports = app(FinancialReports::class);
 
         if ($request->ajax()) {
+            $statement = $reports->statement(
+                $business_id,
+                $account_ids,
+                $reports->validDate($request->input('start_date')),
+                $reports->validDate($request->input('end_date'))
+            );
 
-            $contacts = Contact::where('contacts.business_id', $business_id)
-
-                ->where('contacts.id', $contact_id)
-                ->join('transactions as t', 'contacts.id', '=', 't.contact_id')
-                ->join('accounting_accounts_transactions as aat', 't.id', '=', 'aat.transaction_id')
-                ->leftJoin('accounting_acc_trans_mappings as atm', 'aat.acc_trans_mapping_id', '=', 'atm.id')
-                ->leftJoin('users as u', 'aat.created_by', '=', 'u.id')
-                ->leftJoin('accounting_cost_centers as cc', 'aat.cost_center_id', '=', 'cc.id')
-                ->select(
-                    'aat.operation_date',
-                    'aat.sub_type',
-                    'aat.type',
-                    'atm.ref_no',
-                    'atm.id as atm_id',
-                    'cc.ar_name as cost_center_name',
-                    'atm.note',
-                    'aat.amount',
-                    DB::raw("CONCAT(COALESCE(u.first_name, ''), ' ', COALESCE(u.last_name, '')) as added_by"),
-                    't.invoice_no',
-                )
-                ->whereDate('aat.operation_date', '>=', $start_date)
-                ->whereDate('aat.operation_date', '<=', $end_date)
-                ->groupBy(
-                    'contacts.id',
-                    'aat.operation_date',
-                    'aat.sub_type',
-                    'aat.type',
-                    'atm_id',
-                    'atm.ref_no',
-                    'cc.ar_name',
-                    'atm.note',
-                    'aat.amount',
-                    't.invoice_no',
-                    'u.first_name',
-                    'u.last_name',
-                );
-
-
-            return DataTables::of($contacts)
-                ->editColumn('operation_date', function ($row) {
-                    return $this->accountingUtil->format_date($row->operation_date, true);
-                })
-                ->editColumn('ref_no', function ($row) {
-                    $description = '';
-                    if ($row->sub_type == 'journal_entry') {
-                        $description =  $row->ref_no;
-                    }
-
-                    if ($row->sub_type == 'sell') {
-                        $description = $row->invoice_no;
-                    }
-                    if ($row->atm_id) {
-                        $description = '<a class=" btn-modal" 
-                      data-container="#printJournalEntry"
-                         data-href="' . action('\Modules\Accounting\Http\Controllers\JournalEntryController@print', [$row->atm_id]) . '">
-                            <i class="fa fa-print" aria-hidden="true"></i>' . $description . '
-                        </a>';
-                    }
-                    return $description;
-                })
-                ->addColumn('transaction', function ($row) {
-                    if (Lang::has('accounting::lang.' . $row->sub_type)) {
-
-                        $description = __('accounting::lang.' . $row->sub_type);
-                    } else {
-                        $description = $row->sub_type;
-                    }
-                    return $description;
-                })
-                ->addColumn('debit', function ($row) {
-                    if ($row->type == 'debit') {
-                        return '<span class="debit" data-orig-value="' . $row->amount . '">' . $this->accountingUtil->num_f($row->amount, true) . '</span>';
-                    }
-                    return '';
-                })
-                ->addColumn('credit', function ($row) {
-                    if ($row->type == 'credit') {
-                        return '<span class="credit"  data-orig-value="' . $row->amount . '">' . $this->accountingUtil->num_f($row->amount, true) . '</span>';
-                    }
-                    return '';
-                })
-                ->filterColumn('cost_center_name', function ($query, $keyword) {
-                    $query->whereRaw("LOWER(cc.ar_name) LIKE ?", ["%{$keyword}%"]);
-                })
-                ->filterColumn('added_by', function ($query, $keyword) {
-                    $query->whereRaw("CONCAT(COALESCE(u.surname, ''), ' ', COALESCE(u.first_name, ''), ' ', COALESCE(u.last_name, '')) like ?", ["%{$keyword}%"]);
-                })
-                ->rawColumns(['ref_no', 'credit', 'debit', 'balance', 'action'])
-                ->make(true);
+            return $reports->statementDataTable($statement, $this->accountingUtil);
         }
 
+        $contact_accounts = AccountingAccount::where('business_id', $business_id)->whereIn('id', $account_ids)
+            ->get(['id', 'gl_code', 'name']);
+        $current = $reports->statement($business_id, $account_ids, null, null);
+        $current_bal = FinancialReports::sideLabel($current['closing']);
         $contact_dropdown = Contact::customersSuppliersDropdown($business_id);
-
-        $current_bal = Contact::where('contacts.business_id', $business_id)
-
-            ->where('contacts.id', $contact_id)
-            ->join('transactions as t', 'contacts.id', '=', 't.contact_id')
-            ->join('accounting_accounts_transactions as AAT', 't.id', '=', 'AAT.transaction_id')
-            ->leftjoin(
-                'accounting_accounts as accounting_accounts',
-                'AAT.accounting_account_id',
-                '=',
-                'accounting_accounts.id'
-            )
-            ->select([DB::raw($this->accountingUtil->balanceFormula())]);
-
-        $current_bal = optional($current_bal->first())->balance ?? 0;
-
-
-        $total_debit_bal = Contact::join('transactions as t', 'contacts.id', '=', 't.contact_id')
-            ->join('accounting_accounts_transactions as AAT', 't.id', '=', 'AAT.transaction_id')
-            ->leftjoin(
-                'accounting_accounts as accounting_accounts',
-                'AAT.accounting_account_id',
-                '=',
-                'accounting_accounts.id'
-            )
-            ->where('contacts.business_id', $business_id)
-
-            ->where('contacts.id', $contact_id)
-            ->select(DB::raw("SUM(IF((AAT.type = 'debit'), AAT.amount, 0)) as balance"))
-            ->first();
-        $total_debit_bal = optional($total_debit_bal)->balance ?? 0;
-
-        $total_credit_bal = Contact::join('transactions as t', 'contacts.id', '=', 't.contact_id')
-            ->join('accounting_accounts_transactions as AAT', 't.id', '=', 'AAT.transaction_id')
-            ->leftjoin(
-                'accounting_accounts as accounting_accounts',
-                'AAT.accounting_account_id',
-                '=',
-                'accounting_accounts.id'
-            )
-            ->where('contacts.business_id', $business_id)
-
-            ->where('contacts.id', $contact_id)
-            ->select(DB::raw("SUM(IF((AAT.type = 'credit'), AAT.amount, 0)) as balance"))
-            ->first();
-
-        $total_credit_bal = optional($total_credit_bal)->balance ?? 0;
-
-
+        $period = $reports->period($business_id);
 
         return view('accounting::chart_of_accounts.customers-suppliers-statement')
-            ->with(compact('contact', 'contact_dropdown', 'current_bal', 'total_debit_bal', 'total_credit_bal'));
+            ->with(compact('contact', 'contact_dropdown', 'contact_accounts', 'current_bal', 'period'));
     }
 
 
     public function incomeStatement()
     {
+        $this->authorizeAccounting(['accounting.view_reports']);
         $business_id = request()->session()->get('user.business_id');
 
-        if (!empty(request()->start_date) && !empty(request()->end_date)) {
-            $start_date = request()->start_date;
-            $end_date =  request()->end_date;
-        } else {
-            $fy = $this->businessUtil->getCurrentFinancialYear($business_id);
-            $start_date = $fy['start'];
-            $end_date = $fy['end'];
-        }
-        $accounts = AccountingAccount::join(
-            'accounting_accounts_transactions as AAT',
-            'AAT.accounting_account_id',
-            '=',
-            'accounting_accounts.id'
-        )
-            ->where('business_id', $business_id)
-            ->whereNotIn('accounting_accounts.account_primary_type', ['asset', 'liability', 'equity'])
-            ->where(function ($query) use ($start_date, $end_date) {
-                $query->where(function ($query) use ($start_date, $end_date) {
-                    $query->where('AAT.sub_type', '!=', 'opening_balance')
-                        ->whereDate('AAT.operation_date', '>=', $start_date)
-                        ->whereDate('AAT.operation_date', '<=', $end_date);
-                })
-                    ->orWhere(function ($query) use ($start_date, $end_date) {
-                        $query->where('AAT.sub_type', 'opening_balance')
-                            ->whereYear('AAT.operation_date', '>=', date('Y', strtotime($start_date)))
-                            ->whereYear('AAT.operation_date', '<=', date('Y', strtotime($end_date)));
-                    });
-            })
-            ->select(
-                DB::raw("SUM(IF(AAT.type = 'credit' AND AAT.sub_type != 'opening_balance', AAT.amount, 0)) as credit_balance"),
-                DB::raw("SUM(IF(AAT.type = 'debit' AND AAT.sub_type != 'opening_balance', AAT.amount, 0)) as debit_balance"),
-                DB::raw("IFNULL(
-                    (SELECT AAT2.amount 
-                     FROM accounting_accounts_transactions as AAT2 
-                     WHERE AAT2.accounting_account_id = accounting_accounts.id 
-                     AND AAT2.sub_type = 'opening_balance'
-                     AND AAT2.type = 'credit'
-                     ORDER BY AAT2.operation_date ASC 
-                     LIMIT 1), 
-                    0) as credit_opening_balance"),
-                DB::raw("IFNULL(
-                    (SELECT AAT2.amount 
-                     FROM accounting_accounts_transactions as AAT2 
-                     WHERE AAT2.accounting_account_id = accounting_accounts.id 
-                     AND AAT2.sub_type = 'opening_balance'
-                     AND AAT2.type = 'debit'
-                     ORDER BY AAT2.operation_date ASC 
-                     LIMIT 1), 
-                    0) as debit_opening_balance"),
-                'accounting_accounts.name',
-                'accounting_accounts.gl_code',
-                'accounting_accounts.account_primary_type as acc_type'
-            )
+        $reports = app(FinancialReports::class);
+        $period = $reports->period($business_id, request()->input('start_date'), request()->input('end_date'));
+        $start_date = $period['start'];
+        $end_date = $period['end'];
 
-            ->groupBy('accounting_accounts.id')
-            ->orderBy('accounting_accounts.gl_code')
-            ->get();
+        $cost_centers = CostCenter::where('business_id', $business_id)->orderBy('account_center_number')->get()
+            ->mapWithKeys(fn ($c) => [$c->id => $c->account_center_number.' - '.(app()->getLocale() == 'ar' ? $c->ar_name : ($c->en_name ?: $c->ar_name))]);
+        $cost_center_id = (int) request()->input('cost_center_id');
+        if (! isset($cost_centers[$cost_center_id])) {
+            $cost_center_id = null;
+        }
+
+        $movements = $reports->movements($business_id, $start_date, $end_date, $cost_center_id);
+        $accounts = collect();
+        foreach ($reports->accounts($business_id)->sortBy(fn ($a) => (string) $a->gl_code) as $account) {
+            if (! in_array($account->account_primary_type, FinancialReports::PROFIT_LOSS_TYPES) || empty($movements[$account->id])) {
+                continue;
+            }
+            $movement = $movements[$account->id];
+            if (round($movement['pd'], 2) == 0 && round($movement['pc'], 2) == 0) {
+                continue;
+            }
+            $accounts->push((object) [
+                'name' => $account->name,
+                'gl_code' => $account->gl_code,
+                'acc_type' => $account->account_primary_type,
+                'debit_balance' => $movement['pd'],
+                'credit_balance' => $movement['pc'],
+            ]);
+        }
 
         foreach ($accounts as $account) {
             $account->section = $this->incomeStatementSection($account);
@@ -775,12 +435,7 @@ class ReportController extends Controller
         $data = $this->getIcomeStatementData($accounts);
 
         return view('accounting::report.income-statement')
-            ->with(compact(
-                'accounts',
-                'start_date',
-                'end_date',
-                'data'
-            ));
+            ->with(compact('accounts', 'start_date', 'end_date', 'data', 'cost_centers', 'cost_center_id'));
     }
 
     private function incomeStatementSection($account)
@@ -792,11 +447,11 @@ class ReportController extends Controller
             return str_starts_with($gl, '43') ? 'other_income' : 'revenue';
         }
 
-        if ($type === 'cost_goods_sold' || ($type === 'expenses' && str_starts_with($gl, '51'))) {
+        if ($type === 'cost_goods_sold' || (in_array($type, ['expense', 'expenses']) && str_starts_with($gl, '51'))) {
             return 'cogs';
         }
 
-        if ($type === 'expenses') {
+        if (in_array($type, ['expense', 'expenses'])) {
             if (str_starts_with($gl, '55') || str_starts_with($gl, '56') || str_starts_with($gl, '23')) {
                 return 'other_expense';
             }
@@ -809,8 +464,6 @@ class ReportController extends Controller
 
     public function getIcomeStatementData($accounts)
     {
-        $total_debit = 0;
-        $total_credit = 0;
         $cost_of_revenue = 0;
         $total_expense = 0;
         $revenue_net = 0;
@@ -821,8 +474,6 @@ class ReportController extends Controller
             $section = $account->section ?? $this->incomeStatementSection($account);
             $debit = $account->debit_balance;
             $credit = $account->credit_balance;
-            $total_debit += $debit;
-            $total_credit += $credit;
 
             if ($section === 'revenue') {
                 $revenue_net += $credit - $debit;
@@ -839,33 +490,19 @@ class ReportController extends Controller
 
         $gross_profit = $revenue_net - $cost_of_revenue;
         $operation_income = $gross_profit - $total_expense;
-        $income_before_tax = $operation_income + $total_other_income - $total_other_expense;
+        // Net profit before zakat / income tax: the sales tax (VAT) rate is not an income tax
+        $net_income = $operation_income + $total_other_income - $total_other_expense;
 
-        $tax = TaxRate::first()->amount;
-        $tax_amount = ($tax * $income_before_tax) / 100;
-
-        return (object)[
+        return (object) [
             'gross_profit' => $gross_profit,
             'operation_income' => $operation_income,
-            'income_before_tax' => $income_before_tax,
-            'tax_amount' => $tax_amount,
+            'net_income' => $net_income,
             'revenue_net' => $revenue_net,
             'cost_of_revenue' => $cost_of_revenue,
             'total_expense' => $total_expense,
             'total_other_income' => $total_other_income,
-            'total_other_expense' => $total_other_expense
+            'total_other_expense' => $total_other_expense,
         ];
     }
 
-    private function calculateClosingBalance($account)
-    {
-        $closing_debit_balance = $account->debit_opening_balance + $account->debit_balance;
-        $closing_credit_balance = $account->credit_opening_balance + $account->credit_balance;
-        $closing_balance = $closing_credit_balance - $closing_debit_balance;
-
-        return [
-            'closing_debit_balance' => $closing_balance < 0 ? abs($closing_balance) : 0,
-            'closing_credit_balance' => $closing_balance >= 0 ? $closing_balance : 0,
-        ];
-    }
 }

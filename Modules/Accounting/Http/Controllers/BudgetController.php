@@ -2,6 +2,8 @@
 
 namespace Modules\Accounting\Http\Controllers;
 
+use Modules\Accounting\Http\Controllers\Concerns\AuthorizesAccounting;
+
 use App\Http\Controllers\Controller;
 use App\Utils\ModuleUtil;
 use DB;
@@ -15,6 +17,8 @@ use Modules\Accounting\Exports\BudgetExport;
 
 class BudgetController extends Controller
 {
+    use AuthorizesAccounting;
+
     protected $moduleUtil;
 
     /**
@@ -36,10 +40,7 @@ class BudgetController extends Controller
     {
         $business_id = request()->session()->get('user.business_id');
 
-        if (!(auth()->user()->can('superadmin')  || auth()->user()->can('accounting.manage_budget')))
-         {
-            abort(403, 'Unauthorized action.');
-        }
+        $this->authorizeAccounting(['accounting.manage_budget']);
 
         $fy_year = request()->input('financial_year', null);
         $budget = [];
@@ -178,6 +179,7 @@ class BudgetController extends Controller
     {
         $business_id = request()->session()->get('user.business_id');
 
+        $this->authorizeAccounting(['accounting.add_budget', 'accounting.manage_budget']);
 
         $fy_year = request()->input('financial_year');
 
@@ -204,15 +206,28 @@ class BudgetController extends Controller
     {
         $business_id = request()->session()->get('user.business_id');
 
-      
+        $this->authorizeAccounting(['accounting.add_budget', 'accounting.manage_budget']);
+
+        // Only this business' accounts and only the budget amount columns can be written
+        $budget_columns = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec',
+            'quarter_1', 'quarter_2', 'quarter_3', 'quarter_4', 'yearly', ];
+        $business_account_ids = AccountingAccount::where('business_id', $business_id)
+            ->whereIn('id', array_keys((array) $request->input('budget', [])))
+            ->pluck('id')
+            ->toArray();
 
         try {
             DB::beginTransaction();
 
-            foreach ($request->input('budget') as $key => $value) {
+            foreach ((array) $request->input('budget', []) as $key => $value) {
+                if (! in_array((int) $key, $business_account_ids) || ! is_array($value)) {
+                    continue;
+                }
                 $inputs = [];
                 foreach ($value as $k => $v) {
-                    $inputs[$k] = ! is_null($v) ? $this->moduleUtil->num_uf($v) : null;
+                    if (in_array($k, $budget_columns)) {
+                        $inputs[$k] = ! is_null($v) ? $this->moduleUtil->num_uf($v) : null;
+                    }
                 }
                 AccountingBudget::updateOrCreate(
                     [

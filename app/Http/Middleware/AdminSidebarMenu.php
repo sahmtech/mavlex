@@ -45,7 +45,7 @@ class AdminSidebarMenu
             <path d="M5 12l-2 0l9 -9l9 9l-2 0" />
             <path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2 -2v-7" />
             <path d="M10 12h4v4h-4z" />
-          </svg>', 'active' => request()->segment(1) == 'home'])->order(5);
+          </svg>', 'active' => request()->segment(1) == 'home'])->order(0);
 
             //User management dropdown
             if (auth()->user()->can('user.view') || auth()->user()->can('user.create') || auth()->user()->can('roles.view')) {
@@ -439,10 +439,13 @@ class AdminSidebarMenu
             $can_manage_stock = auth()->user()->can('purchase.view')
                 || auth()->user()->can('purchase.create')
                 || auth()->user()->can('view_own_purchase');
-            if ($inventory_management_enabled && ($can_manage_stock || auth()->user()->can('product.opening_stock'))) {
+            $can_stock_count = auth()->user()->can('stock_count.view')
+                || auth()->user()->can('stock_count.create')
+                || auth()->user()->can('stock_count.approve');
+            if ($inventory_management_enabled && ($can_manage_stock || $can_stock_count || auth()->user()->can('product.opening_stock'))) {
                 $menu->dropdown(
                     __('lang_v1.inventory_management'),
-                    function ($sub) use ($can_manage_stock) {
+                    function ($sub) use ($can_manage_stock, $can_stock_count) {
                         if ($can_manage_stock) {
                             $sub->url(
                                 action([\App\Http\Controllers\StockTransferController::class, 'index']),
@@ -453,6 +456,20 @@ class AdminSidebarMenu
                                 action([\App\Http\Controllers\StockAdjustmentController::class, 'index']),
                                 __('stock_adjustment.stock_adjustment'),
                                 ['icon' => '', 'active' => request()->segment(1) == 'stock-adjustments']
+                            );
+                        }
+                        if ($can_stock_count) {
+                            $sub->url(
+                                action([\App\Http\Controllers\StockCountController::class, 'index']),
+                                __('stock_count.stock_counts'),
+                                ['icon' => '', 'active' => request()->segment(1) == 'stock-counts' && request()->segment(2) != 'import']
+                            );
+                        }
+                        if (auth()->user()->can('stock_count.create')) {
+                            $sub->url(
+                                action([\App\Http\Controllers\StockCountController::class, 'importForm']),
+                                __('stock_count.import_page'),
+                                ['icon' => '', 'active' => request()->segment(1) == 'stock-counts' && request()->segment(2) == 'import']
                             );
                         }
                         if (auth()->user()->can('product.opening_stock')) {

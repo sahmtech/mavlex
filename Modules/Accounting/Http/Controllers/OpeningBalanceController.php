@@ -2,340 +2,329 @@
 
 namespace Modules\Accounting\Http\Controllers;
 
-use Illuminate\Contracts\Support\Renderable;
+use App\Utils\ModuleUtil;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use Maatwebsite\Excel\Facades\Excel;
 use Modules\Accounting\Entities\AccountingAccount;
 use Modules\Accounting\Entities\AccountingAccountsTransaction;
-use Modules\Accounting\Entities\AccountingAccountType;
-use Modules\Accounting\Entities\AccountingAccTransMapping;
-use Modules\Accounting\Entities\CostCenter;
-use Modules\Accounting\Entities\OpeningBalance;
+use Modules\Accounting\Http\Controllers\Concerns\AuthorizesAccounting;
+use Modules\Accounting\Utils\AccountingUtil;
 use Yajra\DataTables\Facades\DataTables;
-use App\Utils\ModuleUtil;
-use Illuminate\Support\Facades\Auth;
-use Maatwebsite\Excel\Facades\Excel;
 
+/**
+ * Opening balances.
+ *
+ * Every opening balance is posted as a balanced document: the account line plus an automatic
+ * opposite line on the "opening balances" equity account (see AccountingUtil::createOpeningBalance).
+ */
 class OpeningBalanceController extends Controller
 {
+    use AuthorizesAccounting;
+
     protected $moduleUtil;
 
+    protected $accountingUtil;
 
-    public function __construct(ModuleUtil $moduleUtil)
+    public function __construct(ModuleUtil $moduleUtil, AccountingUtil $accountingUtil)
     {
         $this->moduleUtil = $moduleUtil;
+        $this->accountingUtil = $accountingUtil;
     }
+
+    /**
+     * Restricts a query on accounting_accounts_transactions to the business' opening balance lines,
+     * excluding the automatic counter lines.
+     */
+    private function openingBalanceLines($business_id)
+    {
+        return AccountingAccountsTransaction::where('sub_type', 'opening_balance')
+            ->where(function ($q) {
+                $q->whereNull('map_type')->orWhere('map_type', '!=', AccountingUtil::OPENING_BALANCE_COUNTER);
+            })
+            ->whereHas('account', function ($query) use ($business_id) {
+                $query->where('business_id', $business_id);
+            })
+            // A reversed opening balance and its reversal are history, not current balances
+            ->whereNotExists(function ($q) {
+                $q->select(DB::raw(1))->from('accounting_acc_trans_mappings as obm')
+                    ->whereColumn('obm.id', 'accounting_accounts_transactions.acc_trans_mapping_id')
+                    ->where(function ($q) {
+                        $q->whereNotNull('obm.reversed_by_id')->orWhereNotNull('obm.reversal_of_id');
+                    });
+            });
+    }
+
     protected function index()
     {
         $business_id = request()->session()->get('user.business_id');
-        $is_superadmin = auth()->user()->can('superadmin') ? true : false;
-        $is_admin = auth()->user()->can('Admin#' . request()->session()->get('user.business_id')) ? true : false;
 
-        $can_opening_balances = auth()->user()->can('accounting.opening_balances');
-        if (!($is_admin || $can_opening_balances || $is_superadmin)) {
-            return redirect()->route('home')->with('status', [
-                'success' => false,
-                'msg' => __('message.unauthorized'),
-            ]);
-        }
-        $can_OpeningBalance_delete = auth()->user()->can('accounting.OpeningBalance.delete');
-        $sub_types_obj = AccountingAccount::query()->whereIn('account_primary_type', ['asset', 'liability'])
-            ->where(function ($q) use ($business_id) {
-                $q->whereNull('business_id')
-                    ->orWhere('business_id', $business_id);
-            })
-            ->get();
-        $sub_types = [];
-        foreach ($sub_types_obj as $st) {
-            $sub_types[] = [
-                'id' => $st->id,
-                'name' => $st->name,
-                'status' => $st->status
-            ];
-        }
+        $this->authorizeAccounting(['accounting.opening_balances']);
+
+        $can_delete = $this->accountingAllowed(['accounting.OpeningBalance.delete']);
+        $can_edit = $this->accountingAllowed(['accounting.opening_balances']);
+
         if (request()->ajax()) {
-            // $openingBalances = AccountingAccountsTransaction::query()->where('sub_type', 'opening_balance')
-            //     ->orderBy('id');
-            $openingBalances = AccountingAccountsTransaction::where('sub_type', 'opening_balance')
-                ->whereHas('account', function ($query) use ($business_id) {
-                    $query->where('business_id', $business_id);
-                })
-                ->orderBy('id');
+            $openingBalances = $this->openingBalanceLines($business_id)->with('account')->orderBy('id');
+
             return Datatables::of($openingBalances)
                 ->addColumn(
                     'action',
-                    function ($row) use ($is_admin, $can_OpeningBalance_delete, $is_superadmin) {
-                        if ($is_admin  || $can_OpeningBalance_delete || $is_superadmin) {
-                            $deleteUrl = action('\Modules\Accounting\Http\Controllers\OpeningBalanceController@destroy', [$row->id]);
-                            return
-                                '
-                        <button data-href="' . $deleteUrl . '" class="btn btn-xs btn-danger delete_opening_balance_button"><i class="glyphicon glyphicon-trash"></i> ' . __("messages.delete") . '</button>
-                    ';
+                    function ($row) use ($can_delete, $can_edit) {
+                        $html = '';
+                        if ($can_edit) {
+                            $html .= '<button type="button" class="btn btn-xs btn-primary edit_opening_balance"'
+                                .' data-toggle="modal" data-target="#edit_opening_balance_modal"'
+                                .' data-id="'.$row->id.'" data-type="'.$row->type.'"'
+                                .' data-accountid="'.$row->accounting_account_id.'" data-value="'.(float) $row->amount.'">'
+                                .'<i class="glyphicon glyphicon-edit"></i> '.__('messages.edit').'</button> ';
                         }
+                        if ($can_delete) {
+                            $deleteUrl = action('\Modules\Accounting\Http\Controllers\OpeningBalanceController@destroy', [$row->id]);
+                            $html .= '<button data-href="'.$deleteUrl.'" class="btn btn-xs btn-danger delete_opening_balance_button">'
+                                .'<i class="fas fa-undo"></i> '.__('accounting::lang.reverse_entry').'</button>';
+                        }
+
+                        return $html;
                     }
                 )
                 ->addColumn('account_name', function ($row) {
-                    $acc = $row->account->name ;
-                    return $acc;
+                    return e(optional($row->account)->name);
                 })
                 ->addColumn('account_number', function ($row) {
-                    $acc = $row->account->gl_code;
-                    return $acc;
+                    return e(optional($row->account)->gl_code);
                 })
                 ->addColumn('debit', function ($row) {
-                    if ($row->type == 'debit') {
-                        return $row->amount;
-                    } else {
-                        return 0;
-                    }
+                    return $row->type == 'debit' ? $row->amount : 0;
                 })
                 ->addColumn('credit', function ($row) {
-                    if ($row->type == 'credit') {
-                        return $row->amount;
-                    } else {
-                        return 0;
-                    }
+                    return $row->type == 'credit' ? $row->amount : 0;
                 })
-                ->rawColumns([
-                    'action',
-                    'account_name',
-                    'account_number',
-                    'debit',
-                    'credit'
-                ])
+                ->rawColumns(['action'])
                 ->make(true);
         }
+
+        // Postable (leaf) balance sheet accounts of this business only
+        $equity_account_id = $this->accountingUtil->getAccountingSettings($business_id)['opening_balance_equity_account_id'] ?? null;
+        $sub_types = AccountingAccount::where('business_id', $business_id)
+            ->whereIn('account_primary_type', ['asset', 'liability', 'equity'])
+            ->whereNotExists(function ($q) {
+                $q->select(DB::raw(1))
+                    ->from('accounting_accounts as children')
+                    ->whereColumn('children.parent_account_id', 'accounting_accounts.id');
+            })
+            ->when(! empty($equity_account_id), function ($q) use ($equity_account_id) {
+                $q->where('id', '!=', $equity_account_id);
+            })
+            ->where('name', '!=', AccountingUtil::OPENING_BALANCE_EQUITY_NAME)
+            ->orderBy('gl_code')
+            ->get(['id', 'name', 'gl_code', 'status'])
+            ->map(function ($st) {
+                return [
+                    'id' => $st->id,
+                    'name' => $st->name.' ('.$st->gl_code.')',
+                    'status' => $st->status,
+                ];
+            })
+            ->toArray();
 
         return view('accounting::opening_balance.index', compact('sub_types'));
     }
 
+    /**
+     * Validates the opening balance form.
+     *
+     * @return array|null [account_id, type, amount] or null when invalid
+     */
+    private function validatedInput(Request $request)
+    {
+        $validator = Validator::make($request->all(), [
+            'accounting_account_id' => 'required|integer',
+            'type' => 'required|in:credit,debit',
+            'value' => 'required|numeric|gt:0',
+        ]);
+
+        if ($validator->fails()) {
+            return null;
+        }
+
+        return [(int) $request->input('accounting_account_id'), $request->input('type'), (float) $request->input('value')];
+    }
+
     protected function store(Request $request)
     {
-        $rules = [
-            // 'year' => 'required|String',
-            'accounting_account_id' => 'required|String|exists:accounting_accounts,id',
-            'type' => 'required|in:credit,debit',
-            'value' => 'required|Numeric',
-        ];
-        $validator = Validator::make($request->all(), $rules);
-        if ($validator->fails()) {
+        $business_id = $request->session()->get('user.business_id');
 
-            $failedRules = $validator->failed();
+        $this->authorizeAccounting(['accounting.opening_balances']);
 
-            return redirect()->back()->with([
-                'success' => false,
-                'msg' => __("messages.something_went_wrong")
-            ]);
+        $input = $this->validatedInput($request);
+        if (empty($input)) {
+            return ['success' => false, 'msg' => __('accounting::lang.invalid_opening_balance')];
         }
+
         try {
-            DB::beginTransaction();
-            $user_id = request()->session()->get('user.id');
-            $validated = $validator->validated();
-            $validated['created_by'] = auth()->user()->id;
-            $validated['business_id'] = $request->session()->get('user.business_id');
-            $transaction = AccountingAccountsTransaction::query()->create([
-                'accounting_account_id' => $validated['accounting_account_id'],
-                'amount' => $validated['value'],
-                'type' => $validated['type'] == 'credit' ? 'credit' : 'debit',
-                'sub_type' => 'opening_balance'
-            ]);
-            $validated['acc_transaction_id'] = $transaction->id;
-            OpeningBalance::query()->create([
-                'year' => date('Y-m-d'),
-                'business_id' => $validated['business_id'],
-                'type' => $validated['type'],
-                'created_by' => $user_id,
-                'acc_transaction_id' => $validated['acc_transaction_id']
-            ]);
-            DB::commit();
+            DB::transaction(function () use ($business_id, $input) {
+                $this->accountingUtil->createOpeningBalance($business_id, $input[0], $input[1], $input[2], auth()->user()->id);
+            });
+        } catch (\InvalidArgumentException|\RuntimeException $e) {
+            return ['success' => false, 'msg' => $e->getMessage()];
         } catch (\Exception $e) {
-            DB::rollBack();
-            return redirect()->back()->with([
-                'success' => false,
-                'msg' => __("messages.something_went_wrong")
-            ]);
+            \Log::emergency('File:'.$e->getFile().'Line:'.$e->getLine().'Message:'.$e->getMessage());
+
+            return ['success' => false, 'msg' => \Modules\Accounting\Services\LedgerService::userMessage($e)];
         }
-        // return redirect()->back();
-        return redirect()->back()->with([
-            'success' => true,
-            'msg' => __("lang_v1.added_success")
-        ]);
-        // return response()->json();
+
+        return ['success' => true, 'msg' => __('lang_v1.added_success')];
     }
 
     public function update(Request $request, $id)
     {
-        $openingBalance = OpeningBalance::query()->find($id);
-        $rules = [
-            'year' => 'required|String',
-            'accounting_account_id' => 'required|String|exists:accounting_accounts,id',
-            'type' => 'required|in:credit,debit',
-            'value' => 'required|Numeric',
-        ];
-        $validator = Validator::make($request->all(), $rules);
-        if ($validator->fails()) {
+        $business_id = $request->session()->get('user.business_id');
 
-            $failedRules = $validator->failed();
-            //            if (isset($failedRules['ar_name']['min']) || isset($failedRules['ar_name']['max'])) {
-            //                return response()->json(['fail' => __("messages.something_went_wrong")]);
-            //            }
-            return redirect()->back()->with([
-                'success' => false,
-                'msg' => __("messages.something_went_wrong")
-            ]);
+        $this->authorizeAccounting(['accounting.opening_balances']);
+
+        $input = $this->validatedInput($request);
+        if (empty($input)) {
+            return ['success' => false, 'msg' => __('accounting::lang.invalid_opening_balance')];
         }
+
         try {
-            $openingBalance->update([
-                'year' => $request->year,
-                'value' => $request->value,
-                'accounting_account_id' => $request->accounting_account_id,
-                'type' => $request->type
-            ]);
-            DB::commit();
+            DB::transaction(function () use ($business_id, $id, $input) {
+                $this->accountingUtil->updateOpeningBalance($business_id, $id, $input[0], $input[1], $input[2], auth()->user()->id);
+            });
+        } catch (\InvalidArgumentException|\RuntimeException $e) {
+            return ['success' => false, 'msg' => $e->getMessage()];
         } catch (\Exception $e) {
-            DB::rollBack();
-            return redirect()->back()->with([
-                'success' => false,
-                'msg' => __("messages.something_went_wrong")
-            ]);
-        }
-        // return redirect()->back();
-        return redirect()->back()->with([
-            'success' => true,
-            'msg' => __("lang_v1.updated_success")
-        ]);
-    }
+            \Log::emergency('File:'.$e->getFile().'Line:'.$e->getLine().'Message:'.$e->getMessage());
 
- protected function destroy($id)
-{
-    if (request()->ajax()) {
-        $transaction = AccountingAccountsTransaction::query()->find($id);
-        if ($transaction) {
-            $transaction->delete();
-
-            $ob = OpeningBalance::query()->where('acc_transaction_id', $id)->first();
-            if ($ob) {
-                $ob->delete();
-            }
-
-            return response()->json([
-                'success' => true,
-                'msg' => __("lang_v1.deleted_success")
-            ]);
+            return ['success' => false, 'msg' => \Modules\Accounting\Services\LedgerService::userMessage($e)];
         }
 
-        return response()->json([
-            'success' => false,
-            'msg' => __("lang_v1.something_went_wrong")
-        ]);
+        return ['success' => true, 'msg' => __('lang_v1.updated_success')];
     }
 
-    return redirect()->back()->with([
-        'success' => true,
-        'msg' => __("lang_v1.deleted_success")
-    ]);
-}
+    protected function destroy($id)
+    {
+        $business_id = request()->session()->get('user.business_id');
+
+        $this->authorizeAccounting(['accounting.OpeningBalance.delete']);
+
+        // A posted opening balance is never deleted: it is cancelled by a reversing entry
+        try {
+            $reversal = DB::transaction(function () use ($business_id, $id) {
+                return $this->accountingUtil->deleteOpeningBalance($business_id, $id);
+            });
+            $output = $reversal
+                ? ['success' => true, 'msg' => __('accounting::lang.entry_reversed_success', ['ref' => $reversal->ref_no])]
+                : ['success' => false, 'msg' => __('accounting::lang.opening_balance_not_found')];
+        } catch (\InvalidArgumentException|\RuntimeException $e) {
+            $output = ['success' => false, 'msg' => \Modules\Accounting\Services\LedgerService::userMessage($e)];
+        }
+
+        if (request()->ajax()) {
+            return response()->json($output);
+        }
+
+        return redirect()->back()->with('status', $output);
+    }
 
     protected function calcEquation()
     {
-        
-        $business_id = \request()->session()->get('user.business_id');
-            
-        $credit = AccountingAccountsTransaction::query()->where('sub_type', 'opening_balance')->where('type', 'credit')->whereHas('account', function ($query) use ($business_id) {
-                    $query->where('business_id', $business_id);
-                })
-                ->sum('amount');
-        $debt = AccountingAccountsTransaction::query()->where('sub_type', 'opening_balance')->where('type', 'debit')->whereHas('account', function ($query) use ($business_id) {
-                    $query->where('business_id', $business_id);
-                })
-                ->sum('amount');
+        $business_id = request()->session()->get('user.business_id');
+
+        $this->authorizeAccounting(['accounting.opening_balances']);
+
+        // Totals of the entered balances (without the automatic counter lines), so the user sees
+        // whether the entered debit and credit balances match each other.
+        $credit = $this->openingBalanceLines($business_id)->where('type', 'credit')->sum('amount');
+        $debt = $this->openingBalanceLines($business_id)->where('type', 'debit')->sum('amount');
+
         return response()->json(['credit' => $credit, 'debt' => $debt]);
     }
 
     public function viewImporte_openingBalance()
     {
-        $is_admin = auth()->user()->can('Admin#' . request()->session()->get('user.business_id')) ? true : false;
-        $can_import_opeining_balances = auth()->user()->can('accouning.import_opeining_balances');
+        $this->authorizeAccounting(['accouning.import_opeining_balances']);
 
-        if (!($is_admin || $can_import_opeining_balances)) {
-            return redirect()->route('home')->with('status', [
-                'success' => false,
-                'msg' => __('message.unauthorized'),
-            ]);
-        }
         return view('accounting::opening_balance.import_opening_balance');
     }
+
     public function importe_openingBalance(Request $request)
     {
         $business_id = $request->session()->get('user.business_id');
-        $is_admin = auth()->user()->can('Admin#' . request()->session()->get('user.business_id')) ? true : false;
-        $can_import_opeining_balances = auth()->user()->can('accouning.import_opeining_balances');
 
-        if (!($is_admin || $can_import_opeining_balances)) {
-            return redirect()->route('home')->with('status', [
-                'success' => false,
-                'msg' => __('message.unauthorized'),
+        $this->authorizeAccounting(['accouning.import_opeining_balances']);
+
+        if (! $request->hasFile('opeining_balance_csv')) {
+            return redirect()->back()->with('status', [
+                'success' => 0,
+                'msg' => __('messages.something_went_wrong'),
             ]);
         }
-        $openingBalanceBeforImport = OpeningBalance::count();
-        try {
-            if ($request->hasFile('opeining_balance_csv')) {
-                $file = $request->file('opeining_balance_csv');
-                $parsed_array = Excel::toArray([], $file);
-                $opeining_balance_csv = array_splice($parsed_array[0], 1);
-                DB::beginTransaction();
-                foreach ($opeining_balance_csv as  $value) {
-                    // dd($value[1]);
-                    if (!$value[0] || !$value[1] || !$value[2]) {
-                        continue;
-                    } else {
-                        $accountsAccount = AccountingAccount::where('name', $value[0])->orWhere('gl_code', $value[0])->first();
-                        if (!$accountsAccount) {
-                            continue;
-                        } else {
-                            $transaction = AccountingAccountsTransaction::create([
-                                'accounting_account_id' => $accountsAccount->id, //accounting_account_id
-                                'amount' => $value[2],  //value
-                                'type' => $value[1] == 'credit' ? 'credit' : 'debit', //type
-                                'sub_type' => 'opening_balance'
-                            ]);
 
-                            OpeningBalance::create([
-                                'year' => date('Y-m-d'),
-                                'business_id' => $business_id,
-                                'type' => $value[1],
-                                'acc_transaction_id' => $transaction->id,
-                                'created_by' => Auth::user()->id
-                            ]);
-                        }
-                    }
+        $imported = 0;
+        $row_no = 1;
+        try {
+            $parsed_array = Excel::toArray([], $request->file('opeining_balance_csv'));
+            $rows = array_splice($parsed_array[0], 1);
+
+            DB::beginTransaction();
+            foreach ($rows as $value) {
+                $row_no++;
+                if (empty($value[0]) || empty($value[1]) || empty($value[2])) {
+                    continue;
                 }
+
+                $account = AccountingAccount::where('business_id', $business_id)
+                    ->where(function ($q) use ($value) {
+                        $q->where('name', $value[0])->orWhere('gl_code', $value[0]);
+                    })
+                    ->first();
+                if (empty($account)) {
+                    throw new \InvalidArgumentException(__('accounting::lang.import_row_error', [
+                        'row' => $row_no,
+                        'error' => __('accounting::lang.account_not_found_in_business'),
+                    ]));
+                }
+
+                $type = in_array(strtolower(trim($value[1])), ['credit', 'creditor']) ? 'credit' : 'debit';
+
+                try {
+                    $this->accountingUtil->createOpeningBalance(
+                        $business_id,
+                        $account->id,
+                        $type,
+                        (float) $this->moduleUtil->num_uf($value[2]),
+                        auth()->user()->id
+                    );
+                } catch (\InvalidArgumentException $e) {
+                    throw new \InvalidArgumentException(__('accounting::lang.import_row_error', [
+                        'row' => $row_no,
+                        'error' => $e->getMessage(),
+                    ]));
+                }
+                $imported++;
             }
             DB::commit();
-            $openingBalanceAfterImport = OpeningBalance::count();
+        } catch (\InvalidArgumentException|\RuntimeException $e) {
+            DB::rollBack();
 
-
-            if ($openingBalanceAfterImport > $openingBalanceBeforImport) {
-                return redirect()->back()
-                    ->with('status', [
-                        'success' => 1,
-                        'msg' => __('lang_v1.added_success')
-                    ]);
-            } else {
-                return redirect()->back()
-                    ->with('status', [
-                        'success' => 0,
-                        'msg' => __('messages.something_went_wrong'),
-                    ]);
-            }
+            return redirect()->back()->with('status', ['success' => 0, 'msg' => $e->getMessage()]);
         } catch (\Exception $e) {
-            return redirect()->back()
-                ->with('status', [
-                    'success' => 0,
-                    'msg' => __('messages.something_went_wrong'),
-                ]);
+            DB::rollBack();
+            \Log::emergency('File:'.$e->getFile().'Line:'.$e->getLine().'Message:'.$e->getMessage());
+
+            return redirect()->back()->with('status', [
+                'success' => 0,
+                'msg' => \Modules\Accounting\Services\LedgerService::userMessage($e),
+            ]);
         }
+
+        return redirect()->back()->with('status', [
+            'success' => $imported > 0 ? 1 : 0,
+            'msg' => $imported > 0 ? __('lang_v1.added_success') : __('messages.something_went_wrong'),
+        ]);
     }
 }

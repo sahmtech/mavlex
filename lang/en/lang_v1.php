@@ -1648,7 +1648,9 @@ return [
   'previous_returns' => 'Previous Returns',
   'returned_on' => 'Returned On',
   'allergens' => 'Allergens',
-  'icon'=>'Icon'
+  'icon'=>'Icon',
 
 
+    'allow_negative_stock_transfer' => 'Allow negative stock transfer',
+    'allow_negative_stock_transfer_help' => 'When enabled, an item can be transferred from a branch whose stock is zero or lower than the quantity transferred: the source branch stock goes down (negative) and the destination branch receives the full quantity; the missing quantity is settled automatically by the next stock received in the source branch. Does not apply when a specific lot is chosen.',
 ];

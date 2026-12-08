@@ -2,6 +2,8 @@
 
 namespace Modules\Accounting\Http\Controllers;
 
+use Modules\Accounting\Http\Controllers\Concerns\AuthorizesAccounting;
+
 use App\BusinessLocation;
 use App\Contact;
 use App\Transaction;
@@ -19,6 +21,14 @@ use Yajra\DataTables\Facades\DataTables;
 
 class TransactionController extends Controller
 {
+    use AuthorizesAccounting;
+
+    /**
+     * "Generate journal entry" from a sale / purchase / payment, through the automatic posting
+     * engine (for operations that were not posted automatically).
+     */
+    const JOURNAL_GENERATION_ENABLED = true;
+
     /**
      * All Utils instance.
      */
@@ -105,7 +115,7 @@ class TransactionController extends Controller
                         $html .= '<a href="#" data-href="' . action([\App\Http\Controllers\SellController::class, 'show'], [$row->id]) . '" class="btn-modal btn btn-info btn-xs" data-container=".view_modal"><i class="fas fa-eye" aria-hidden="true"></i> ' . __('messages.view') . '</a>';
                     }
 
-                    if (auth()->user()->can('accounting.transaction_create_Journal_entry')) {
+                    if (self::JOURNAL_GENERATION_ENABLED && auth()->user()->can('accounting.transaction_create_Journal_entry')) {
                         //check if mapping already present
                         $is_mapped = AccountingAccountsTransaction::where('transaction_id', $row->id)->exists();
 
@@ -290,7 +300,7 @@ class TransactionController extends Controller
             ->addColumn('action', function ($row) use ($transaction_type) {
                 $html = '';
 
-                if (auth()->user()->can('accounting.transaction_create_Journal_entry')) {
+                if (self::JOURNAL_GENERATION_ENABLED && auth()->user()->can('accounting.transaction_create_Journal_entry')) {
                     //check if mapping already present
                     $is_mapped = AccountingAccountsTransaction::where('transaction_payment_id', $row->transaction_payment_id)->exists();
 
@@ -367,7 +377,7 @@ class TransactionController extends Controller
                 if (auth()->user()->can('purchase.view')) {
                     $html .= '<a href="#" data-href="' . action([\App\Http\Controllers\PurchaseController::class, 'show'], [$row->id]) . '" class="btn-modal btn btn-info btn-xs" data-container=".view_modal"><i class="fas fa-eye" aria-hidden="true"></i> ' . __('messages.view') . '</a>';
                 }
-                if (auth()->user()->can('accounting.transaction_create_Journal_entry')) {
+                if (self::JOURNAL_GENERATION_ENABLED && auth()->user()->can('accounting.transaction_create_Journal_entry')) {
                     //check if mapping already present
                     $is_mapped = AccountingAccountsTransaction::where('transaction_id', $row->id)->exists();
 
@@ -436,7 +446,7 @@ class TransactionController extends Controller
                 'action',
                 function ($row) {
                     $html = '';
-                    if (auth()->user()->can('accounting.transaction_create_Journal_entry')) {
+                    if (self::JOURNAL_GENERATION_ENABLED && auth()->user()->can('accounting.transaction_create_Journal_entry')) {
                         //check if mapping already present
                         $is_mapped = AccountingAccountsTransaction::where('transaction_id', $row->id)->exists();
 
@@ -512,32 +522,38 @@ class TransactionController extends Controller
 
     public function create_Journal_entry($id)
     {
-        $createdJournal_entry = $this->transactionUtil->createTransactionJournal_entry($id);
-        if ($createdJournal_entry) {
-            $output = [
-                'success' => true,
-                'msg' => __("lang_v1.added_success")
-            ];
-            return redirect()->back()->with('status', $output);
-        } else {
-            $output = [
-                'success' => false,
-                'msg' => __("messages.something_went_wrong")
-            ];
-            return redirect()->back()->with('status', $output);
+        $this->authorizeAccounting(['accounting.transaction_create_Journal_entry']);
+
+        $business_id = request()->session()->get('user.business_id');
+        $transaction = \App\Transaction::where('business_id', $business_id)->findOrFail($id);
+
+        // Posts the operation and its payments with the active automatic posting rules
+        $engine = app(\Modules\Accounting\Utils\AutoPostingEngine::class);
+        $status = $engine->postTransaction($transaction->id);
+        $payment_ids = \App\TransactionPayment::where('transaction_id', $transaction->id)->whereNull('parent_id')->pluck('id');
+        foreach ($payment_ids as $payment_id) {
+            $engine->postPayment($payment_id);
         }
+
+        if ($status == 'posted') {
+            return redirect()->back()->with('status', ['success' => true, 'msg' => __('accounting::lang.auto_post_done')]);
+        }
+
+        if ($status == 'failed') {
+            $message = \DB::table('accounting_auto_posting_logs')->where('business_id', $business_id)
+                ->where('transaction_id', $transaction->id)->whereNull('transaction_payment_id')
+                ->orderByDesc('id')->value('message');
+        } else {
+            $message = __('accounting::lang.auto_post_no_rule');
+        }
+
+        return redirect()->back()->with('status', ['success' => false, 'msg' => $message ?: __('messages.something_went_wrong')]);
     }
     public function map(Request $request)
     {
         $business_id = request()->session()->get('user.business_id');
 
-        if (
-            !(auth()->user()->can('superadmin') ||
-                $this->moduleUtil->hasThePermissionInSubscription($business_id, 'accounting_module')) ||
-            !(auth()->user()->can('accounting.map_transactions'))
-        ) {
-            abort(403, 'Unauthorized action.');
-        }
+        $this->authorizeAccounting(['accounting.map_transactions']);
 
         if (request()->ajax()) {
             $type = $request->get('type');
@@ -635,13 +651,7 @@ class TransactionController extends Controller
     {
         $business_id = request()->session()->get('user.business_id');
 
-        if (
-            !(auth()->user()->can('superadmin') ||
-                $this->moduleUtil->hasThePermissionInSubscription($business_id, 'accounting_module')) ||
-            !(auth()->user()->can('accounting.map_transactions'))
-        ) {
-            abort(403, 'Unauthorized action.');
-        }
+        $this->authorizeAccounting(['accounting.map_transactions']);
 
         try {
             if (request()->ajax()) {

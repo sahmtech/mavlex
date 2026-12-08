@@ -54,29 +54,13 @@ class DataController extends Controller
                                 ['icon' => '', 'active' => request()->segment(2) == 'dashboard']
                             );
 
-                            if (auth()->user()->can('Admin#' . request()->session()->get('user.business_id')) || auth()->user()->can('superadmin') || auth()->user()->can('accounting.manage_accounts')) {
+                            if (auth()->user()->can('Admin#' . request()->session()->get('user.business_id')) || auth()->user()->can('superadmin') || auth()->user()->can('accounting.journals')) {
                                 $sub->url(
-                                    action([\Modules\Accounting\Http\Controllers\CoaController::class, 'index']),
-                                    __('accounting::lang.chart_of_accounts'),
-                                    ['icon' => '', 'active' =>  request()->segment(2) == 'chart-of-accounts']
+                                    action([\Modules\Accounting\Http\Controllers\JournalEntryController::class, 'index']),
+                                    __('accounting::lang.menu_journal_entries'),
+                                    ['icon' => '', 'active' => request()->segment(2) == 'journal-entry']
                                 );
                             }
-
-                            if (auth()->user()->can('Admin#' . request()->session()->get('user.business_id')) || auth()->user()->can('superadmin') || auth()->user()->can('accounting.cost_center')) {
-                                $sub->url(
-                                    action([\Modules\Accounting\Http\Controllers\CostCenterController::class, 'index']),
-                                    __('accounting::lang.cost_center'),
-                                    ['icon' => '', 'active' =>  request()->segment(2) == 'cost_centers']
-                                );
-                            }
-                            if (auth()->user()->can('Admin#' . request()->session()->get('user.business_id')) || auth()->user()->can('superadmin') || auth()->user()->can('accounting.opening_balances')) {
-                                $sub->url(
-                                    action([\Modules\Accounting\Http\Controllers\OpeningBalanceController::class, 'index']),
-                                    __('accounting::lang.opening_balances'),
-                                    ['icon' => '', 'active' =>  request()->segment(2) == 'opening_balances']
-                                );
-                            }
-
                             if ((auth()->user()->can('superadmin')  || auth()->user()->can('accounting.receipt_vouchers'))) {
 
                             
@@ -94,25 +78,31 @@ class DataController extends Controller
                                     ['icon' => '', 'active' => request()->segment(3) == 'payment_vouchers']
                                 );
                             }
-                            if (auth()->user()->can('Admin#' . request()->session()->get('user.business_id')) || auth()->user()->can('superadmin') || auth()->user()->can('accounting.journals')) {
+                            if (auth()->user()->can('Admin#' . request()->session()->get('user.business_id')) || auth()->user()->can('superadmin') || auth()->user()->can('accounting.manage_accounts')) {
                                 $sub->url(
-                                    action([\Modules\Accounting\Http\Controllers\JournalEntryController::class, 'index']),
-                                    __('accounting::lang.journal_entry'),
-                                    ['icon' => '', 'active' => request()->segment(2) == 'journal-entry']
+                                    action([\Modules\Accounting\Http\Controllers\CoaController::class, 'index']),
+                                    __('accounting::lang.chart_of_accounts'),
+                                    ['icon' => '', 'active' =>  request()->segment(2) == 'chart-of-accounts']
                                 );
                             }
-
-                            if (auth()->user()->can('Admin#' . request()->session()->get('user.business_id')) || auth()->user()->can('superadmin') || auth()->user()->can('accounting.autoMigration')) {
+                            if (auth()->user()->can('Admin#' . request()->session()->get('user.business_id')) || auth()->user()->can('superadmin') || auth()->user()->can('accounting.cost_center')) {
                                 $sub->url(
-                                    action([\Modules\Accounting\Http\Controllers\AutomatedMigrationController::class, 'index']),
-                                    __('accounting::lang.automatedMigration'),
-                                    ['icon' => '', 'active' => request()->segment(2) == 'automated-migration']
+                                    action([\Modules\Accounting\Http\Controllers\CostCenterController::class, 'index']),
+                                    __('accounting::lang.cost_center'),
+                                    ['icon' => '', 'active' =>  request()->segment(2) == 'cost_centers']
+                                );
+                            }
+                            if (auth()->user()->can('Admin#' . request()->session()->get('user.business_id')) || auth()->user()->can('superadmin') || auth()->user()->can('accounting.opening_balances')) {
+                                $sub->url(
+                                    action([\Modules\Accounting\Http\Controllers\OpeningBalanceController::class, 'index']),
+                                    __('accounting::lang.opening_balances'),
+                                    ['icon' => '', 'active' =>  request()->segment(2) == 'opening_balances']
                                 );
                             }
                             if (auth()->user()->can('Admin#' . request()->session()->get('user.business_id')) || auth()->user()->can('superadmin') || auth()->user()->can('accounting.view_transfer')) {
                                 $sub->url(
                                     action([\Modules\Accounting\Http\Controllers\TransferController::class, 'index']),
-                                    __('accounting::lang.transfer'),
+                                    __('accounting::lang.menu_balance_transfer'),
                                     ['icon' => '', 'active' => request()->segment(2) == 'transfer']
                                 );
                             }
@@ -133,14 +123,50 @@ class DataController extends Controller
                             if (auth()->user()->can('Admin#' . request()->session()->get('user.business_id')) || auth()->user()->can('superadmin') || auth()->user()->can('accounting.view_reports')) {
                                 $sub->url(
                                     action([\Modules\Accounting\Http\Controllers\ReportController::class, 'index']),
-                                    __('accounting::lang.reports'),
+                                    __('accounting::lang.menu_financial_reports'),
                                     ['icon' => '', 'active' => request()->segment(2) == 'reports']
+                                );
+                            }
+                            if (auth()->user()->can('Admin#' . request()->session()->get('user.business_id')) || auth()->user()->can('superadmin') || auth()->user()->can('accounting.autoMigration')) {
+                                $sub->url(
+                                    action([\Modules\Accounting\Http\Controllers\AutomatedMigrationController::class, 'index']),
+                                    __('accounting::lang.automatedMigration'),
+                                    ['icon' => '', 'active' => request()->segment(2) == 'automated-migration']
+                                );
+                            }
+                            $is_business_admin = auth()->user()->can('Admin#' . request()->session()->get('user.business_id')) || auth()->user()->can('superadmin');
+                            if ($is_business_admin || auth()->user()->can('accounting.fixed_assets')) {
+                                $sub->url(
+                                    action([\Modules\Accounting\Http\Controllers\FixedAssetController::class, 'index']),
+                                    __('accounting::lang.fixed_assets_module'),
+                                    ['icon' => '', 'active' => request()->segment(2) == 'fixed-assets']
+                                );
+                            }
+                            if ($is_business_admin || auth()->user()->can('accounting.bank_reconciliation')) {
+                                $sub->url(
+                                    action([\Modules\Accounting\Http\Controllers\BankReconciliationController::class, 'index']),
+                                    __('accounting::lang.bank_reconciliation'),
+                                    ['icon' => '', 'active' => request()->segment(2) == 'bank-reconciliation']
+                                );
+                            }
+                            if ($is_business_admin || auth()->user()->can('accounting.period_locks')) {
+                                $sub->url(
+                                    action([\Modules\Accounting\Http\Controllers\PeriodLockController::class, 'index']),
+                                    __('accounting::lang.period_locks'),
+                                    ['icon' => '', 'active' => request()->segment(2) == 'period-locks']
+                                );
+                            }
+                            if ($is_business_admin || auth()->user()->can('accounting.audit_log')) {
+                                $sub->url(
+                                    action([\Modules\Accounting\Http\Controllers\AuditLogController::class, 'index']),
+                                    __('accounting::lang.audit_log'),
+                                    ['icon' => '', 'active' => request()->segment(2) == 'audit-log']
                                 );
                             }
                             if (auth()->user()->can('Admin#' . request()->session()->get('user.business_id')) || auth()->user()->can('superadmin') || auth()->user()->can('accounting.settings')) {
                                 $sub->url(
                                     action([\Modules\Accounting\Http\Controllers\SettingsController::class, 'index']),
-                                    __('messages.settings'),
+                                    __('accounting::lang.menu_accounting_settings'),
                                     ['icon' => '', 'active' => request()->segment(2) == 'settings']
                                 );
                             }
@@ -366,6 +392,36 @@ class DataController extends Controller
             [
                 'value' => 'accounting.rest_accounting_data',
                 'label' => __('accounting::lang.rest_accounting_data'),
+                'default' => false,
+            ],
+            [
+                'value' => 'accounting.cancel_receipt_vouchers',
+                'label' => __('accounting::lang.perm_cancel_receipt_vouchers'),
+                'default' => false,
+            ],
+            [
+                'value' => 'accounting.cancel_payment_vouchers',
+                'label' => __('accounting::lang.perm_cancel_payment_vouchers'),
+                'default' => false,
+            ],
+            [
+                'value' => 'accounting.fixed_assets',
+                'label' => __('accounting::lang.perm_fixed_assets'),
+                'default' => false,
+            ],
+            [
+                'value' => 'accounting.bank_reconciliation',
+                'label' => __('accounting::lang.perm_bank_reconciliation'),
+                'default' => false,
+            ],
+            [
+                'value' => 'accounting.period_locks',
+                'label' => __('accounting::lang.perm_period_locks'),
+                'default' => false,
+            ],
+            [
+                'value' => 'accounting.audit_log',
+                'label' => __('accounting::lang.perm_audit_log'),
                 'default' => false,
             ],
 

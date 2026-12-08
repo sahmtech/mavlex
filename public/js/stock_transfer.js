@@ -1,3 +1,13 @@
+// Settings > products: "allow negative stock transfer" (set by the page)
+function stock_transfer_allows_negative() {
+    return typeof allow_negative_stock_transfer !== 'undefined' && allow_negative_stock_transfer === true;
+}
+
+// An item can be transferred when it is in stock, or always when negative transfers are allowed
+function stock_transfer_can_pick(item) {
+    return item.enable_stock == 1 && (item.qty_available > 0 || stock_transfer_allows_negative());
+}
+
 $(document).ready(function() {
     //Add products
     if ($('#search_product_for_srock_adjustment').length > 0) {
@@ -15,7 +25,7 @@ $(document).ready(function() {
                 response: function(event, ui) {
                     if (ui.content.length == 1) {
                         ui.item = ui.content[0];
-                        if (ui.item.qty_available > 0 && ui.item.enable_stock == 1) {
+                        if (stock_transfer_can_pick(ui.item)) {
                             $(this)
                                 .data('ui-autocomplete')
                                 ._trigger('select', 'autocompleteselect', ui);
@@ -26,12 +36,12 @@ $(document).ready(function() {
                     }
                 },
                 focus: function(event, ui) {
-                    if (ui.item.qty_available <= 0) {
+                    if (!stock_transfer_can_pick(ui.item)) {
                         return false;
                     }
                 },
                 select: function(event, ui) {
-                    if (ui.item.qty_available > 0) {
+                    if (stock_transfer_can_pick(ui.item)) {
                         $(this).val(null);
                         stock_transfer_product_row(ui.item.variation_id);
                     } else {
@@ -40,7 +50,17 @@ $(document).ready(function() {
                 },
             })
             .autocomplete('instance')._renderItem = function(ul, item) {
-            if (item.qty_available <= 0) {
+            if (item.enable_stock == 1 && item.qty_available <= 0 && stock_transfer_allows_negative()) {
+                // Selectable, with its (zero / negative) stock shown
+                var negative = '<div>' + item.name;
+                if (item.type == 'variable') {
+                    negative += '-' + item.variation;
+                }
+                negative += ' (' + item.sub_sku + ') <span class="text-danger">(' + __number_f(item.qty_available) + ')</span></div>';
+                return $('<li>')
+                    .append(negative)
+                    .appendTo(ul);
+            } else if (item.qty_available <= 0) {
                 var string = '<li class="ui-state-disabled">' + item.name;
                 if (item.type == 'variable') {
                     string += '-' + item.variation;
@@ -71,6 +91,20 @@ $(document).ready(function() {
         $('table#stock_adjustment_product_table tbody').html('');
         $('#product_row_index').val(0);
         update_table_total();
+    });
+
+    // Negative transfers allowed: clearing the lot removes the stock limit again
+    // (runs after the shared lot handler of common.js, which sets the branch stock as the limit)
+    $(document).on('change', 'table#stock_adjustment_product_table select.lot_number', function() {
+        if (!stock_transfer_allows_negative() || $(this).val()) {
+            return;
+        }
+        var qty_element = $(this).closest('tr').find('input.product_quantity');
+        qty_element.removeAttr('data-rule-max-value').removeAttr('data-msg-max-value');
+        if (qty_element.closest('form').data('validator')) {
+            qty_element.rules('remove', 'max-value');
+        }
+        qty_element.valid();
     });
 
     $(document).on('change', 'input.product_quantity', function() {
@@ -283,12 +317,22 @@ $(document).on('change', 'select.sub_unit', function() {
     var qty_element = tr.find('input.product_quantity');
     var base_max_avlbl = qty_element.data('qty_available');
     var error_msg_line = 'pos_max_qty_error';
+    var lot_chosen = false;
 
     if (tr.find('select.lot_number').length > 0) {
         var lot_select = tr.find('select.lot_number');
         if (lot_select.val()) {
             base_max_avlbl = lot_select.find(':selected').data('qty_available');
             error_msg_line = 'lot_max_qty_error';
+            lot_chosen = true;
+        }
+    }
+    // Negative transfers allowed: no limit unless a lot is chosen (a lot cannot go below zero)
+    if (stock_transfer_allows_negative() && !lot_chosen) {
+        base_max_avlbl = null;
+        qty_element.removeAttr('data-rule-max-value').removeAttr('data-msg-max-value');
+        if (qty_element.closest('form').data('validator')) {
+            qty_element.rules('remove', 'max-value');
         }
     }
     qty_element.attr('data-decimal', allow_decimal);

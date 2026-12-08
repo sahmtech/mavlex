@@ -45,6 +45,44 @@ class StockTransferController extends Controller
     }
 
     /**
+     * Setting "allow negative stock transfer" (settings > products) of a business.
+     */
+    public static function allowsNegativeStock($business_id)
+    {
+        if (! array_key_exists($business_id, self::$negativeStockCache)) {
+            $settings = optional(\App\Business::find($business_id))->common_settings;
+            self::$negativeStockCache[$business_id] = ! empty($settings['allow_negative_stock_transfer']);
+        }
+
+        return self::$negativeStockCache[$business_id];
+    }
+
+    /** Read once per request (the setting is read from the database, not from the login session) */
+    protected static $negativeStockCache = [];
+
+    public static function forgetNegativeStockSetting()
+    {
+        self::$negativeStockCache = [];
+    }
+
+    /**
+     * Business data used to take a transfer out of the stock layers of the source branch. When negative
+     * stock transfers are allowed, the quantity the branch does not have is recorded as oversold (like an
+     * oversold sale): the branch stock goes negative and the next stock received in it settles the quantity.
+     */
+    protected function transferStockBusiness($business_id, $location_id)
+    {
+        $business = \App\Business::find($business_id);
+
+        return [
+            'id' => $business_id,
+            'accounting_method' => $business->accounting_method,
+            'location_id' => $location_id,
+            'pos_settings' => ['allow_overselling' => self::allowsNegativeStock($business_id)],
+        ];
+    }
+
+    /**
      * Display a listing of the resource.
      *
      * @return \Illuminate\Http\Response
@@ -344,10 +382,7 @@ class StockTransferController extends Controller
                 $this->productUtil->adjustStockOverSelling($purchase_transfer);
 
                 //Map sell lines with purchase lines
-                $business = ['id' => $business_id,
-                    'accounting_method' => $request->session()->get('business.accounting_method'),
-                    'location_id' => $sell_transfer->location_id,
-                ];
+                $business = $this->transferStockBusiness($business_id, $sell_transfer->location_id);
                 $this->transactionUtil->mapPurchaseSell($business, $sell_transfer->sell_lines, 'purchase');
             }
 
@@ -847,10 +882,7 @@ class StockTransferController extends Controller
                 $this->productUtil->adjustStockOverSelling($purchase_transfer);
 
                 //Map sell lines with purchase lines
-                $business = ['id' => $business_id,
-                    'accounting_method' => $request->session()->get('business.accounting_method'),
-                    'location_id' => $sell_transfer->location_id,
-                ];
+                $business = $this->transferStockBusiness($business_id, $sell_transfer->location_id);
                 $this->transactionUtil->mapPurchaseSell($business, $sell_transfer->sell_lines, 'purchase');
             }
 
@@ -930,10 +962,7 @@ class StockTransferController extends Controller
                 $this->productUtil->adjustStockOverSelling($purchase_transfer);
 
                 //Map sell lines with purchase lines
-                $business = ['id' => $business_id,
-                    'accounting_method' => $request->session()->get('business.accounting_method'),
-                    'location_id' => $sell_transfer->location_id,
-                ];
+                $business = $this->transferStockBusiness($business_id, $sell_transfer->location_id);
                 $this->transactionUtil->mapPurchaseSell($business, $sell_transfer->sell_lines, 'purchase');
             }
             $purchase_transfer->status = $status == 'completed' ? 'received' : $status;

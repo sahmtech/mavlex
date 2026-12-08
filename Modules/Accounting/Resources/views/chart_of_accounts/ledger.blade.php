@@ -3,10 +3,6 @@
 @section('title', __('accounting::lang.ledger'))
 
 @section('content')
-
-    {{-- @include('accounting::layouts.nav') --}}
-
-    <!-- Content Header (Page header) -->
     <section class="content-header">
         <h1>@lang('accounting::lang.ledger') - {{ $account->name }}</h1>
     </section>
@@ -21,13 +17,14 @@
                                 <th>@lang('user.name'):</th>
                                 <td>
                                     {{ $account->name }}
-
                                     @if (!empty($account->gl_code))
                                         ({{ $account->gl_code }})
                                     @endif
+                                    @if ($is_parent)
+                                        <br><small class="text-muted">@lang('accounting::lang.statement_includes_sub_accounts')</small>
+                                    @endif
                                 </td>
                             </tr>
-
                             <tr>
                                 <th>@lang('accounting::lang.account_type'):</th>
                                 <td>
@@ -36,7 +33,6 @@
                                     @endif
                                 </td>
                             </tr>
-
                             <tr>
                                 <th>@lang('accounting::lang.account_sub_type'):</th>
                                 <td>
@@ -45,34 +41,15 @@
                                     @endif
                                 </td>
                             </tr>
-
                             <tr>
-                                <th>@lang('accounting::lang.detail_type'):</th>
-                                <td>
-                                    @if (!empty($account->detail_type))
-                                        {{ __('accounting::lang.' . $account->detail_type->name) }}
-                                    @endif
-                                </td>
-                            </tr>
-                            <tr>
-                                <th>@lang('accounting::lang.account_category'):</th>
-                                <td>
-                                    @if (!empty($account->account_category))
-                                        {{ __('accounting::lang.' . $account->account_category) }}
-                                    @endif
-                                </td>
-                            </tr>
-                            <tr>
-                                <th>@lang('lang_v1.balance'):</th>
-                                <td>@format_currency($current_bal)</td>
+                                <th>@lang('accounting::lang.current_balance'):</th>
+                                <td><b>@format_currency($current_bal['amount'])</b> {{ $current_bal['side'] }}</td>
                             </tr>
                         </table>
                     </div>
                 </div>
             </div>
-
             <div class="col-md-7">
-
                 <div class="box box-solid">
                     <div class="box-header">
                         <h3 class="box-title"> <i class="fa fa-filter" aria-hidden="true"></i> @lang('report.filters'):</h3>
@@ -91,7 +68,6 @@
                                 </div>
                             </div>
                         </div>
-
                         <div class="col-sm-6">
                             <div class="form-group">
                                 {!! Form::label('all_accounts', __('accounting::lang.account') . ':') !!}
@@ -103,10 +79,8 @@
                                 ]) !!}
                             </div>
                         </div>
-
                     </div>
                 </div>
-
             </div>
         </div>
     </section>
@@ -116,41 +90,12 @@
             <div class="col-sm-12">
                 <div class="box">
                     <div class="box-body">
-                        @can('account.access')
-                            <div class="table-responsive">
-                                <table class="table table-bordered table-striped" id="ledger">
-                                    <thead>
-                                        <tr>
-                                            <th>@lang('messages.date')</th>
-                                            <th>@lang('lang_v1.description')</th>
-                                            <th>@lang('brand.note')</th>
-                                            <th>@lang('lang_v1.added_by')</th>
-                                            <th>@lang('account.debit')</th>
-                                            <th>@lang('account.credit')</th>
-                                            <!-- <th>@lang('lang_v1.balance')</th> -->
-                                            <th>@lang('messages.action')</th>
-                                        </tr>
-                                    </thead>
-
-
-
-                                    <tfoot>
-                                        <tr class="bg-gray font-17 footer-total text-center">
-                                            <td colspan="4"><strong>@lang('sale.total'):</strong></td>
-                                            <td class="footer_total_debit"></td>
-                                            <td class="footer_total_credit"></td>
-                                            <td></td>
-                                        </tr>
-                                    </tfoot>
-                                </table>
-                            </div>
-                        @endcan
+                        @include('accounting::chart_of_accounts.partials.statement_table')
                     </div>
                 </div>
             </div>
         </div>
     </section>
-
 @stop
 
 @section('javascript')
@@ -158,100 +103,38 @@
     <script>
         $(document).ready(function() {
             $('#account_filter').change(function() {
-                account_id = $(this).val();
-                url = base_path + '/accounting/ledger/' + account_id;
-                window.location = url;
-            })
+                window.location = base_path + '/accounting/ledger/' + $(this).val();
+            });
 
-            dateRangeSettings.startDate = moment().subtract(6, 'days');
-            dateRangeSettings.endDate = moment();
+            dateRangeSettings.startDate = moment('{{ $period['start'] }}');
+            dateRangeSettings.endDate = moment('{{ $period['end'] }}');
             $('#transaction_date_range').daterangepicker(
                 dateRangeSettings,
                 function(start, end) {
-                    $('#transaction_date_range').val(start.format(moment_date_format) + ' ~ ' + end.format(
-                        moment_date_format));
-
-                    ledger.ajax.reload();
+                    $('#transaction_date_range').val(start.format(moment_date_format) + ' ~ ' + end.format(moment_date_format));
+                    statement_table.ajax.reload();
                 }
             );
-
-            // Account Book
-            ledger = $('#ledger').DataTable({
-                processing: true,
-                serverSide: true,
-                ajax: {
-                    url: '{{ action([\Modules\Accounting\Http\Controllers\CoaController::class, 'ledger'], [$account->id]) }}',
-                    data: function(d) {
-                        var start = '';
-                        var end = '';
-                        if ($('#transaction_date_range').val()) {
-                            start = $('input#transaction_date_range').data('daterangepicker').startDate
-                                .format('YYYY-MM-DD');
-                            end = $('input#transaction_date_range').data('daterangepicker').endDate
-                                .format('YYYY-MM-DD');
-                        }
-                        var transaction_type = $('select#transaction_type').val();
-                        d.start_date = start;
-                        d.end_date = end;
-                        d.type = transaction_type;
-                    }
-                },
-                "ordering": false,
-                columns: [{
-                        data: 'operation_date',
-                        name: 'operation_date'
-                    },
-                    {
-                        data: 'ref_no',
-                        name: 'ATM.ref_no'
-                    },
-                    {
-                        data: 'note',
-                        name: 'ATM.note'
-                    },
-                    {
-                        data: 'added_by',
-                        name: 'added_by'
-                    },
-                    {
-                        data: 'debit',
-                        name: 'amount',
-                        searchable: false
-                    },
-                    {
-                        data: 'credit',
-                        name: 'amount',
-                        searchable: false
-                    },
-                    //{data: 'balance', name: 'balance', searchable: false},
-                    {
-                        data: 'action',
-                        name: 'action',
-                        searchable: false
-                    }
-                ],
-                "fnDrawCallback": function(oSettings) {
-                    __currency_convert_recursively($('#ledger'));
-                },
-                "footerCallback": function(row, data, start, end, display) {
-                    var footer_total_debit = 0;
-                    var footer_total_credit = 0;
-
-                    for (var r in data) {
-                        footer_total_debit += $(data[r].debit).data('orig-value') ? parseFloat($(data[r]
-                            .debit).data('orig-value')) : 0;
-                        footer_total_credit += $(data[r].credit).data('orig-value') ? parseFloat($(data[
-                            r].credit).data('orig-value')) : 0;
-                    }
-
-                    $('.footer_total_debit').html(__currency_trans_from_en(footer_total_debit));
-                    $('.footer_total_credit').html(__currency_trans_from_en(footer_total_credit));
-                }
-            });
-            $('#transaction_date_range').on('cancel.daterangepicker', function(ev, picker) {
+            $('#transaction_date_range').val(
+                moment('{{ $period['start'] }}').format(moment_date_format) + ' ~ ' +
+                moment('{{ $period['end'] }}').format(moment_date_format)
+            );
+            $('#transaction_date_range').on('cancel.daterangepicker', function() {
                 $('#transaction_date_range').val('');
-                ledger.ajax.reload();
+                statement_table.ajax.reload();
             });
+
+            statement_table = init_statement_table(
+                '{{ action([\Modules\Accounting\Http\Controllers\CoaController::class, 'ledger'], [$account->id]) }}',
+                function(d) {
+                    if ($('#transaction_date_range').val()) {
+                        var picker = $('input#transaction_date_range').data('daterangepicker');
+                        d.start_date = picker.startDate.format('YYYY-MM-DD');
+                        d.end_date = picker.endDate.format('YYYY-MM-DD');
+                    }
+                }
+            );
         });
     </script>
+    @include('accounting::chart_of_accounts.partials.statement_js')
 @stop

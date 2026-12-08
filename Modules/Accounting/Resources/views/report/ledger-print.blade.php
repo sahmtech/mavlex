@@ -1,152 +1,77 @@
-<div class="modal-dialog modal-lg" id="printledger" role="document">
-    <div class="modal-content" style="padding: 0px 30px">
+@php
+    $side = function ($balance) {
+        return \Modules\Accounting\Utils\FinancialReports::sideLabel($balance);
+    };
+    $opening = $side($statement['opening']);
+    $closing = $side($statement['closing']);
+    $fmt = fn ($date) => app(\App\Utils\Util::class)->format_date($date);
+@endphp
+<div class="modal-dialog modal-lg" role="document" style="width: 95%; max-width: 1200px">
+    <div class="modal-content" style="padding: 0px 20px">
         <div class="modal-header">
-            <button type="button" class="close no-print" data-dismiss="modal" aria-label="Close"><span
-                    aria-hidden="true">&times;</span></button>
+            <button type="button" class="close no-print" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+            <h4 class="modal-title">
+                @lang('accounting::lang.account_statement'):
+                {{ $account->gl_code }} - {{ $account->name }}
+            </h4>
+            <small class="text-muted">
+                @if ($start_date || $end_date)
+                    {{ $start_date ? $fmt($start_date) : '...' }} ~ {{ $end_date ? $fmt($end_date) : '...' }}
+                @endif
+            </small>
         </div>
         <div class="modal-body">
-            <div class="row">
-                <div class="col-md-12">
-                    <div class="box box-solid">
-                        <div class="box-body">
-                            <table class="table table-condensed">
-                                <tr>
-                                    <th>@lang('user.name'):</th>
-                                    <td>
-                                        @if (app()->getLocale() == 'ar')
-                                            @if (!empty($account->gl_code))
-                                                ({{ $account->gl_code }})
-                                                -
-                                            @endif
-                                            @if (Lang::has('accounting::lang.' . $account->name))
-                                                @lang('accounting::lang.' . $account->name)
-                                            @else
-                                                {{ $account->name }}
-                                            @endif
-                                        @else
-                                            @if (Lang::has('accounting::lang.' . $account->name))
-                                                @lang('accounting::lang.' . $account->name)
-                                            @else
-                                                {{ $account->name }}
-                                                @endif @if (!empty($account->gl_code))
-                                                    - ({{ $account->gl_code }})
-                                                @endif
-                                            @endif
-                                    </td>
-                                </tr>
-                                <tr>
-                                    <th>@lang('accounting::lang.account_primary_type'):</th>
-                                    <td>
-                                        @if (!empty($account->account_primary_type))
-                                            {{ __('accounting::lang.' . $account->account_primary_type) }}
-                                        @endif
-                                    </td>
-                                </tr>
-                                <tr>
-                                    <th>@lang('accounting::lang.account_sub_type'):</th>
-                                    <td>
-                                        @if (!empty($account->account_sub_type))
-                                            {{ __('accounting::lang.' . $account->account_sub_type->name) }}
-                                        @endif
-                                    </td>
-                                </tr>
-                                <tr>
-                                    <th>@lang('accounting::lang.detail_type'):</th>
-                                    <td>
-                                        @if (!empty($account->detail_type))
-                                            {{ __('accounting::lang.' . $account->detail_type->name) }}
-                                        @endif
-                                    </td>
-                                </tr>
-                                <tr>
-                                    <th>@lang('accounting::lang.account_category'):</th>
-                                    <td>
-                                        @if (!empty($account->account_category))
-                                            {{ __('accounting::lang.' . $account->account_category) }}
-                                        @endif
-                                    </td>
-                                </tr>
-                                <tr>
-                                    <th>@lang('accounting::lang.account_type'):</th>
-                                    <td>
-                                        @if (!empty($account->account_type))
-                                            {{ __('accounting::lang.' . $account->account_type) }}
-                                        @endif
-                                    </td>
-                                </tr>
-                                <tr>
-                                    <th>@lang('lang_v1.balance'):</th>
-                                    <td>@format_currency($current_bal)</td>
-                                </tr>
-                            </table>
-                        </div>
-                    </div>
-                </div>
-                <div class="col-sm-12">
-                    <div class="table-responsive">
-                        <table class="table table-bordered table-striped nowrap" id="ledger" style="display: block;">
-                            <thead>
-                                <tr>
-                                    <th>@lang('accounting::lang.number')</th>
-                                    <th>@lang('messages.date')</th>
-                                    <th>@lang('accounting::lang.transaction')</th>
-                                    <th>@lang('accounting::lang.cost_center')</th>
-                                    <th>@lang('brand.note')</th>
-                                    <th>@lang('lang_v1.added_by')</th>
-                                    <th>@lang('account.debit')</th>
-                                    <th>@lang('account.credit')</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach ($transactions as $transaction)
-                                    <tr>
-                                        <td>{{ $transaction->ref_no }}</td>
-                                        <td>{{ $transaction->operation_date }}</td>
-                                        <td>{{ $transaction->transaction }}</td>
-                                        <td>{{ $transaction->cost_center_name }}</td>
-                                        <td>{{ $transaction->note }}</td>
-                                        <td>{{ $transaction->added_by }}</td>
-                                        <td>
-                                            @if ($transaction->type == 'debit')
-                                                @format_currency($transaction->amount)
-                                            @else
-                                                @format_currency(0)
-                                            @endif
-                                        </td>
-                                        <td>
-                                            @if ($transaction->type == 'credit')
-                                                @format_currency($transaction->amount)
-                                            @else
-                                                @format_currency(0)
-                                            @endif
-                                        </td>
-                                    </tr>
-                                @endforeach
-                            </tbody>
-                            <tfoot>
-                                <tr class="bg-gray font-17 footer-total text-center">
-                                    <td colspan="6"><strong>@lang('accounting::lang.autoMigration.final_total'):</strong></td>
-                                    <td class="footer_final_total_debit">@format_currency($total_debit_bal)</td>
-                                    <td class="footer_final_total_credit">@format_currency($total_credit_bal)</td>
-                                </tr>
-                            </tfoot>
-                        </table>
-                    </div>
-                </div>
-            </div>
+            <table class="table table-bordered table-condensed" style="font-size: 12px">
+                <thead>
+                    <tr style="background: #1e3a8a; color: #fff">
+                        <th>@lang('messages.date')</th>
+                        <th>@lang('lang_v1.description')</th>
+                        <th>@lang('brand.note')</th>
+                        <th>@lang('accounting::lang.cost_center')</th>
+                        <th>@lang('account.debit')</th>
+                        <th>@lang('account.credit')</th>
+                        <th>@lang('lang_v1.balance')</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr style="background: #f1f5f9; font-weight: bold">
+                        <td colspan="6">@lang('accounting::lang.balance_before_period')</td>
+                        <td style="white-space: nowrap">@format_currency($opening['amount']) <small>{{ $opening['side'] }}</small></td>
+                    </tr>
+                    @foreach ($transactions as $transaction)
+                        @php
+                            [$label, $ref] = \Modules\Accounting\Utils\FinancialReports::lineTitle($transaction);
+                            $balance = $side($transaction->balance);
+                        @endphp
+                        <tr>
+                            <td style="white-space: nowrap">
+                                {{ str_starts_with((string) $transaction->operation_date, '0000') ? '-' : $fmt($transaction->operation_date) }}
+                            </td>
+                            <td><b>{{ $label }}</b>@if ($ref)<br><small>{{ $ref }}</small>@endif</td>
+                            <td>{{ $transaction->note }}</td>
+                            <td>{{ $transaction->cost_center_name }}</td>
+                            <td>@if ($transaction->debit > 0) @format_currency($transaction->debit) @endif</td>
+                            <td>@if ($transaction->credit > 0) @format_currency($transaction->credit) @endif</td>
+                            <td style="white-space: nowrap">@format_currency($balance['amount']) <small>{{ $balance['side'] }}</small></td>
+                        </tr>
+                    @endforeach
+                </tbody>
+                <tfoot>
+                    <tr style="background: #eef2ff; font-weight: bold">
+                        <td colspan="4">@lang('accounting::lang.period_total')</td>
+                        <td>@format_currency($statement['total_debit'])</td>
+                        <td>@format_currency($statement['total_credit'])</td>
+                        <td style="white-space: nowrap">@format_currency($closing['amount']) <small>{{ $closing['side'] }}</small></td>
+                    </tr>
+                </tfoot>
+            </table>
         </div>
         <div class="modal-footer">
             <button type="button" class="btn btn-primary no-print" aria-label="Print"
                 onclick="$(this).closest('div.modal').printThis();">
                 <i class="fa fa-print"></i> @lang('messages.print')
             </button>
-            <button type="button" class="btn btn-default no-print" data-dismiss="modal">@lang('messages.close')
-            </button>
+            <button type="button" class="btn btn-default no-print" data-dismiss="modal">@lang('messages.close')</button>
         </div>
     </div>
 </div>
-<script>
-    $(document).ready(function() {
-        $('#ledger').DataTable();
-    });
-</script>

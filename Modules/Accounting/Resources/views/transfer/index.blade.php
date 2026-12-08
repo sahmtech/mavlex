@@ -172,6 +172,7 @@
             e.preventDefault();
             swal({
                 title: LANG.sure,
+                text: @json(__('accounting::lang.reverse_confirm')),
                 icon: 'warning',
                 buttons: true,
                 dangerMode: true,

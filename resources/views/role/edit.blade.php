@@ -477,6 +477,51 @@
                 </div>
             </div>
             <hr>
+        @if(in_array('inventory_management', $enabled_modules) || in_array('stock_adjustment', $enabled_modules) || in_array('stock_transfers', $enabled_modules))
+        <div class="row check_group">
+        <div class="col-md-1">
+          <h4>@lang('stock_count.stock_counts')</h4>
+        </div>
+        <div class="col-md-2">
+          <div class="checkbox">
+              <label>
+                <input type="checkbox" class="check_all input-icheck" > {{ __( 'role.select_all' ) }}
+              </label>
+            </div>
+        </div>
+        <div class="col-md-9">
+          <div class="col-md-12">
+            <div class="checkbox">
+              <label>
+                {!! Form::checkbox('permissions[]', 'stock_count.view', in_array('stock_count.view', $role_permissions), ['class' => 'input-icheck']); !!} {{ __('stock_count.perm_view') }}
+              </label>
+            </div>
+          </div>
+          <div class="col-md-12">
+            <div class="checkbox">
+              <label>
+                {!! Form::checkbox('permissions[]', 'stock_count.create', in_array('stock_count.create', $role_permissions), ['class' => 'input-icheck']); !!} {{ __('stock_count.perm_create') }}
+              </label>
+            </div>
+          </div>
+          <div class="col-md-12">
+            <div class="checkbox">
+              <label>
+                {!! Form::checkbox('permissions[]', 'stock_count.approve', in_array('stock_count.approve', $role_permissions), ['class' => 'input-icheck']); !!} {{ __('stock_count.perm_approve') }}
+              </label>
+            </div>
+          </div>
+          <div class="col-md-12">
+            <div class="checkbox">
+              <label>
+                {!! Form::checkbox('permissions[]', 'stock_count.cancel', in_array('stock_count.cancel', $role_permissions), ['class' => 'input-icheck']); !!} {{ __('stock_count.perm_cancel') }}
+              </label>
+            </div>
+          </div>
+        </div>
+        </div>
+        <hr>
+        @endif
             @if (in_array('purchases', $enabled_modules) || in_array('stock_adjustment', $enabled_modules))
                 <div class="row check_group">
                     <div class="col-md-1">

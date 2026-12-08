@@ -42,11 +42,13 @@ Route::middleware('web', 'SetSessionData', 'auth', 'language', 'timezone', 'Admi
     Route::get('automated-migration-active-toggle/{id}', [\Modules\Accounting\Http\Controllers\AutomatedMigrationController::class, 'active_toggle']);
     Route::get('automated-migration-delete-acc-trans-mapping/{id}', [\Modules\Accounting\Http\Controllers\AutomatedMigrationController::class, 'destroy_acc_trans_mapping_setting']);
     Route::post('store-deflute-auto-migration', [\Modules\Accounting\Http\Controllers\AutomatedMigrationController::class, 'store_deflute_auto_migration'])->name('store_deflute_auto_migration');
+    Route::post('automated-migration-repost', [\Modules\Accounting\Http\Controllers\AutomatedMigrationController::class, 'repost'])->name('automated_migration_repost');
+    Route::post('automated-migration-retry', [\Modules\Accounting\Http\Controllers\AutomatedMigrationController::class, 'retry_failures'])->name('automated_migration_retry');
     Route::get('create-deflute-auto-migration', [\Modules\Accounting\Http\Controllers\AutomatedMigrationController::class, 'create_deflute_auto_migration'])->name('create_deflute_auto_migration');
 
 
     Route::get('settings', [\Modules\Accounting\Http\Controllers\SettingsController::class, 'index']);
-    Route::get('reset-data', [\Modules\Accounting\Http\Controllers\SettingsController::class, 'resetData']);
+    Route::post('reset-data', [\Modules\Accounting\Http\Controllers\SettingsController::class, 'resetData']);
 
     Route::resource('account-type', \Modules\Accounting\Http\Controllers\AccountTypeController::class);
 
@@ -96,6 +98,37 @@ Route::middleware('web', 'SetSessionData', 'auth', 'language', 'timezone', 'Admi
 
     Route::resource('receipt_vouchers', ReceiptVouchersController::class);
     Route::get('/accounting/receipt_vouchers/load/data', [ReceiptVouchersController::class, 'loadNeededData'])->name('receipt_vouchers.load');
+
+    // Voucher documents: print and cancel (reversing entry)
+    Route::get('vouchers/{id}/print', [\Modules\Accounting\Http\Controllers\VoucherController::class, 'print'])->name('accounting.vouchers.print');
+    Route::post('vouchers/{id}/cancel', [\Modules\Accounting\Http\Controllers\VoucherController::class, 'cancel'])->name('accounting.vouchers.cancel');
+
+    // Closed periods
+    Route::get('period-locks', [\Modules\Accounting\Http\Controllers\PeriodLockController::class, 'index']);
+    Route::post('period-locks', [\Modules\Accounting\Http\Controllers\PeriodLockController::class, 'store']);
+    Route::delete('period-locks/{id}', [\Modules\Accounting\Http\Controllers\PeriodLockController::class, 'destroy']);
+
+    // Fixed assets
+    Route::get('fixed-assets', [\Modules\Accounting\Http\Controllers\FixedAssetController::class, 'index']);
+    Route::get('fixed-assets/create', [\Modules\Accounting\Http\Controllers\FixedAssetController::class, 'create']);
+    Route::post('fixed-assets', [\Modules\Accounting\Http\Controllers\FixedAssetController::class, 'store']);
+    Route::post('fixed-assets/depreciate-all', [\Modules\Accounting\Http\Controllers\FixedAssetController::class, 'depreciateAll']);
+    Route::get('fixed-assets/{id}', [\Modules\Accounting\Http\Controllers\FixedAssetController::class, 'show'])->whereNumber('id');
+    Route::post('fixed-assets/{id}/depreciate', [\Modules\Accounting\Http\Controllers\FixedAssetController::class, 'depreciate'])->name('accounting.fixed-assets.depreciate');
+    Route::post('fixed-assets/{id}/reverse-last', [\Modules\Accounting\Http\Controllers\FixedAssetController::class, 'reverseLast']);
+    Route::post('fixed-assets/{id}/dispose', [\Modules\Accounting\Http\Controllers\FixedAssetController::class, 'dispose']);
+
+    // Bank reconciliation
+    Route::get('bank-reconciliation', [\Modules\Accounting\Http\Controllers\BankReconciliationController::class, 'index']);
+    Route::get('bank-reconciliation/create', [\Modules\Accounting\Http\Controllers\BankReconciliationController::class, 'create']);
+    Route::post('bank-reconciliation', [\Modules\Accounting\Http\Controllers\BankReconciliationController::class, 'store']);
+    Route::get('bank-reconciliation/{id}', [\Modules\Accounting\Http\Controllers\BankReconciliationController::class, 'show'])->whereNumber('id');
+    Route::post('bank-reconciliation/{id}/items', [\Modules\Accounting\Http\Controllers\BankReconciliationController::class, 'updateItems'])->name('accounting.bank-reconciliation.items');
+    Route::post('bank-reconciliation/{id}/complete', [\Modules\Accounting\Http\Controllers\BankReconciliationController::class, 'complete'])->name('accounting.bank-reconciliation.complete');
+    Route::delete('bank-reconciliation/{id}', [\Modules\Accounting\Http\Controllers\BankReconciliationController::class, 'destroy']);
+
+    // Audit log
+    Route::get('audit-log', [\Modules\Accounting\Http\Controllers\AuditLogController::class, 'index']);
 
    
     Route::get('transactions', [\Modules\Accounting\Http\Controllers\TransactionController::class, 'index']);

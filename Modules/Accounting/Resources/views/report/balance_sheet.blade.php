@@ -2,161 +2,146 @@
 
 @section('title', __('accounting::lang.balance_sheet'))
 
-@section('content')
-
-{{-- @include('accounting::layouts.nav') --}}
-
-<!-- Content Header (Page header) -->
-<section class="content-header">
-    <h1>@lang( 'accounting::lang.balance_sheet' )</h1>
-</section>
-
-<section class="content">
-
-    <div class="col-md-3">
-        <div class="form-group">
-            {!! Form::label('date_range_filter', __('report.date_range') . ':') !!}
-            {!! Form::text('date_range_filter', null, 
-                ['placeholder' => __('lang_v1.select_a_date_range'), 
-                'class' => 'form-control', 'readonly', 'id' => 'date_range_filter']); !!}
-        </div>
-    </div>
-
-    <div class="col-md-10 col-md-offset-1">
-        <div class="box box-warning">
-            <div class="box-header with-border text-center">
-                <h2 class="box-title">@lang( 'accounting::lang.balance_sheet')</h2>
-                <p>{{@format_date($start_date)}} ~ {{@format_date($end_date)}}</p>
-            </div>
-
-            <div class="box-body">
-                
-                @php
-                    $total_assets = 0;
-                    $total_liab_owners = 0;
-                @endphp
-
-                    <table class="table table-stripped table-bordered" style="min-height: 300px">
-                        <thead>
-                            <tr>
-                                <th class="success">@lang( 'accounting::lang.assets')</th>
-                                <th class="warning">@lang( 'accounting::lang.liab_owners_capital')</th>
-                            </tr>
-                        </thead>
-
-                        <tr>
-                            <td class="col-md-6">
-                                <table class="table">
-                                    @foreach($assets as $asset)
-                                        @php
-                                            $total_assets += $asset->balance
-                                        @endphp
-
-                                        <tr>
-                                            <th>{{$asset->name}}</th>
-                                            <td>@format_currency($asset->balance)</td>
-                                        </tr>
-                                    @endforeach
-                                </table>
-                            </td>
-
-                            <td class="col-md-6">
-                                <table class="table">
-                                    @foreach($liabilities as $liability)
-
-                                        @php
-                                            $total_liab_owners += $liability->balance
-                                        @endphp
-
-                                        <tr>
-                                            <th>{{$liability->name}}</th>
-                                            <td>@format_currency($liability->balance)</td>
-                                        </tr>
-                                    @endforeach
-
-                                    @foreach($equities as $equity)
-                                        @php
-                                            $total_liab_owners += $equity->balance
-                                        @endphp
-                                        
-                                        <tr>
-                                            <th>{{$equity->name}}</th>
-                                            <td>@format_currency($equity->balance)</td>
-                                        </tr>
-                                    @endforeach
-                                </table>
-                            </td>
-                        </tr>
-
-                        <tr>
-                            <td class="col-md-6">
-                                <span>
-                                    <strong>@lang( 'accounting::lang.total_assets'): </strong>
-                                </span>
-
-                                <span>@format_currency($total_assets)</span>
-                            </td>
-
-                            <td class="col-md-6">
-                                <span>
-                                    <strong>@lang( 'accounting::lang.total_liab_owners'): </strong>
-                                </span>
-
-                                <span>@format_currency($total_liab_owners)</span>
-                            </td>
-                        </tr>
-
-                    </table>
-                
-            </div>
-
-        </div>
-    </div>
-
-</section>
-
+@section('css')
+    <style>
+        .bs-table td, .bs-table th { padding: 5px 8px !important; }
+        .bs-section { background: #1e3a8a; color: #fff; font-size: 15px; }
+        .bs-total { background: #eef2ff; font-weight: bold; }
+        .bs-parent { font-weight: bold; }
+        .bs-amount { text-align: left; white-space: nowrap; width: 170px; }
+        .bs-grand { background: #1e3a8a; color: #fff; font-weight: bold; font-size: 15px; }
+    </style>
 @stop
 
-@section('javascript')
+@section('content')
+    <section class="content-header">
+        <h1>@lang('accounting::lang.balance_sheet')</h1>
+    </section>
 
-<script type="text/javascript">
-    $(document).ready(function(){
+    <section class="content">
+        @component('components.filters', ['title' => __('report.filters'), 'class' => 'box-solid'])
+            <form method="GET" action="{{ route('accounting.balanceSheet') }}">
+                <div class="row">
+                    <div class="col-md-3">
+                        <div class="form-group">
+                            {!! Form::label('end_date', __('accounting::lang.as_of_date') . ':') !!}
+                            {!! Form::date('end_date', $as_of, ['class' => 'form-control', 'id' => 'end_date']) !!}
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="form-group">
+                            {!! Form::label('level', __('accounting::lang.account_level') . ':') !!}
+                            {!! Form::select('level', $levels, $level, ['class' => 'form-control', 'id' => 'level']) !!}
+                        </div>
+                    </div>
+                    <div class="col-md-2">
+                        <button type="submit" class="btn btn-primary" style="margin-top: 24px">
+                            <i class="fa fa-filter"></i> @lang('accounting::lang.apply')
+                        </button>
+                    </div>
+                </div>
+            </form>
+        @endcomponent
 
-        dateRangeSettings.startDate = moment('{{$start_date}}');
-        dateRangeSettings.endDate = moment('{{$end_date}}');
+        <div class="box box-warning">
+            <div class="box-header with-border text-center">
+                <h2 class="box-title">@lang('accounting::lang.balance_sheet')</h2>
+                <p class="text-muted" style="margin: 4px 0 0">@lang('accounting::lang.as_of_date') {{ @format_date($as_of) }}</p>
+            </div>
 
-        $('#date_range_filter').daterangepicker(
-            dateRangeSettings,
-            function (start, end) {
-                $('#date_range_filter').val(start.format(moment_date_format) + ' ~ ' + end.format(moment_date_format));
-                apply_filter();
-            }
-        );
-        $('#date_range_filter').on('cancel.daterangepicker', function(ev, picker) {
-            $('#date_range_filter').val('');
-            apply_filter();
-        });
+            @if ($difference == 0)
+                <div class="text-success text-center" style="margin-top: 8px">
+                    <i class="fas fa-check-circle"></i> @lang('accounting::lang.balance_sheet_balanced')
+                </div>
+            @else
+                <div class="alert alert-danger" style="margin: 10px 15px 0">
+                    <i class="fas fa-exclamation-triangle"></i>
+                    {{ __('accounting::lang.balance_sheet_unbalanced', ['difference' => number_format(abs($difference), 2)]) }}
+                </div>
+            @endif
 
-        function apply_filter(){
-            var start = '';
-            var end = '';
+            <div class="box-body">
+                <div class="row">
+                    @foreach ([['asset'], ['liability', 'equity']] as $column)
+                        <div class="col-md-6">
+                            <table class="table table-bordered bs-table">
+                                @foreach ($column as $type)
+                                    <tr class="bs-section">
+                                        <th colspan="2">
+                                            @if ($type == 'asset')
+                                                @lang('accounting::lang.assets')
+                                            @elseif ($type == 'liability')
+                                                @lang('accounting::lang.liabilities')
+                                            @else
+                                                @lang('accounting::lang.equity')
+                                            @endif
+                                        </th>
+                                    </tr>
+                                    @forelse ($sections[$type] as $row)
+                                        <tr class="{{ $row->is_leaf ? '' : 'bs-parent' }}">
+                                            <td style="padding-right: {{ 8 + ($row->depth - 1) * 18 }}px !important">
+                                                <span class="text-muted">{{ $row->gl_code }}</span> {{ $row->name }}
+                                            </td>
+                                            <td class="bs-amount">@format_currency($row->balance)</td>
+                                        </tr>
+                                    @empty
+                                        @if ($type != 'equity')
+                                            <tr><td colspan="2" class="text-muted">-</td></tr>
+                                        @endif
+                                    @endforelse
 
-            if ($('#date_range_filter').val()) {
-                start = $('input#date_range_filter')
-                    .data('daterangepicker')
-                    .startDate.format('YYYY-MM-DD');
-                end = $('input#date_range_filter')
-                    .data('daterangepicker')
-                    .endDate.format('YYYY-MM-DD');
-            }
+                                    @if ($type == 'equity')
+                                        <tr class="bs-parent">
+                                            <td style="padding-right: 8px !important">@lang('accounting::lang.previous_years_profit')</td>
+                                            <td class="bs-amount">@format_currency($previous_profit)</td>
+                                        </tr>
+                                        <tr class="bs-parent">
+                                            <td style="padding-right: 8px !important">
+                                                @lang('accounting::lang.current_year_profit')
+                                                <small class="text-muted">({{ @format_date($fy_start) }} ~ {{ @format_date($as_of) }})</small>
+                                            </td>
+                                            <td class="bs-amount">@format_currency($current_profit)</td>
+                                        </tr>
+                                    @endif
 
-            const urlParams = new URLSearchParams(window.location.search);
-            urlParams.set('start_date', start);
-            urlParams.set('end_date', end);
-            window.location.search = urlParams;
-        }
-    });
-
-</script>
-
+                                    <tr class="bs-total">
+                                        <td>
+                                            @if ($type == 'asset')
+                                                @lang('accounting::lang.total_assets')
+                                            @elseif ($type == 'liability')
+                                                @lang('accounting::lang.total_liabilities')
+                                            @else
+                                                @lang('accounting::lang.total_equity')
+                                            @endif
+                                        </td>
+                                        <td class="bs-amount">
+                                            @if ($type == 'asset')
+                                                @format_currency($total_assets)
+                                            @elseif ($type == 'liability')
+                                                @format_currency($total_liabilities)
+                                            @else
+                                                @format_currency($total_equity)
+                                            @endif
+                                        </td>
+                                    </tr>
+                                @endforeach
+                                <tr class="bs-grand">
+                                    @if ($column[0] == 'asset')
+                                        <td>@lang('accounting::lang.total_assets')</td>
+                                        <td class="bs-amount">@format_currency($total_assets)</td>
+                                    @else
+                                        <td>@lang('accounting::lang.total_liab_owners')</td>
+                                        <td class="bs-amount">@format_currency($total_liabilities + $total_equity)</td>
+                                    @endif
+                                </tr>
+                            </table>
+                        </div>
+                    @endforeach
+                </div>
+                <p class="text-muted" style="font-size: 12px">
+                    <i class="fas fa-info-circle"></i> @lang('accounting::lang.balance_sheet_note')
+                </p>
+            </div>
+        </div>
+    </section>
 @stop

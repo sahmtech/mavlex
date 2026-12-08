@@ -52,7 +52,8 @@
                         <th>@lang('accounting::lang.amount')</th>
                         <th>@lang('accounting::lang.note')</th>
                         <th>@lang('accounting::lang.payment_method')</th>
-                        <th>@lang('accounting::lang.print')</th>
+                        <th>@lang('sale.status')</th>
+                        <th>@lang('messages.action')</th>
                     </tr>
                 </thead>
                 <tbody></tbody>
@@ -90,24 +91,14 @@
                 aaSorting: [
                     [1, 'desc']
                 ],
-                columns: [{
-                        "data": "payment_ref_no"
-                    },
-                    {
-                        "data": "paid_on"
-                    },
+                columns: [{ data: 'payment_ref_no', name: 'voucher_no' },
+                    { data: 'paid_on', name: 'voucher_date' },
                     {
                         "data": "created_at"
                     },
-                    {
-                        "data": "voucher_number"
-                    },
-                    {
-                        "data": "contact_id"
-                    },
-                    {
-                        "data": "account_id"
-                    },
+                    { data: 'voucher_number', name: 'voucher_number', orderable: false, searchable: false },
+                    { data: 'contact_id', name: 'contact_id', orderable: false, searchable: false },
+                    { data: 'account_id', name: 'account_id', orderable: false, searchable: false },
                     {
                         "data": "amount"
                     },
@@ -117,9 +108,8 @@
                     {
                         "data": "method"
                     },
-                    {
-                        "data": "action"
-                    }
+                    { data: 'status', name: 'status', orderable: false, searchable: false },
+                    { data: 'action', name: 'action', orderable: false, searchable: false }
                 ]
 
             })
@@ -158,6 +148,10 @@
                 dropdownParent: $("#create_payment_voucher_modal"),
                 minimumResultsForSearch: 1
             });
+            $(this).find('#from_account').select2({
+                dropdownParent: $("#create_payment_voucher_modal"),
+                minimumResultsForSearch: 1
+            });
             $(this).find('#account_id').select2({
                 tags: true,
                 renderTemplate: item => item.text || '\u200B',
@@ -173,6 +167,7 @@
             $('#transaction_id').prop('required', false)
             $('#account_id').prop('disabled', true)
             $('#account_id').prop('required', false)
+            $('#from_account').prop('disabled', true).prop('required', false).val('').change()
             $('#method option').each(function() {
                 if ($(this).val() == 'advance') {
                     $(this).remove().trigger('change');
@@ -187,6 +182,7 @@
                 $('#account_id').prop('disabled', true)
                 $('#account_id').prop('required', false)
                 $("#account_id").val('').change()
+                $('#from_account').prop('disabled', true).prop('required', false).val('').change()
                 $('#contact_id').prop('disabled', false)
                 $('#contact_id').prop('required', true)
 
@@ -195,6 +191,7 @@
             } else {
                 $('#account_id').prop('disabled', false)
                 $('#account_id').prop('required', true)
+                $('#from_account').prop('disabled', false).prop('required', true)
                 $('#contact_id').prop('disabled', true)
                 $('#contact_id').prop('required', false)
                 $("#contact_id").val('').change()
@@ -297,4 +294,27 @@
         }) // done
     </script>
     <script src="{{ asset('js/payment.js?v=' . $asset_v) }}"></script>
+    <script>
+        $(document).on('click', '.cancel_voucher', function() {
+            var href = $(this).data('href');
+            var reason = prompt(@json(__('accounting::lang.voucher_cancel_prompt')));
+            if (!reason || !reason.trim()) {
+                return;
+            }
+            $.ajax({
+                method: 'POST',
+                url: href,
+                dataType: 'json',
+                data: { reason: reason.trim(), _token: $('meta[name="csrf-token"]').attr('content') },
+                success: function(result) {
+                    if (result.success == true) {
+                        toastr.success(result.msg);
+                        $('#payment_voucher_table').DataTable().ajax.reload();
+                    } else {
+                        toastr.error(result.msg);
+                    }
+                },
+            });
+        });
+    </script>
 @endsection

@@ -2,19 +2,25 @@
 
 namespace Modules\Accounting\Http\Controllers;
 
+use Modules\Accounting\Http\Controllers\Concerns\AuthorizesAccounting;
+
 use App\Utils\ModuleUtil;
 use App\Utils\Util;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\DB;
+use Modules\Accounting\Entities\AccountingAccount;
 use Modules\Accounting\Entities\AccountingAccountsTransaction;
 use Modules\Accounting\Entities\AccountingAccTransMapping;
+use Modules\Accounting\Services\LedgerService;
 use Modules\Accounting\Utils\AccountingUtil;
 use Yajra\DataTables\Facades\DataTables;
 
 class TransferController extends Controller
 {
+    use AuthorizesAccounting;
+
     /**
      * All Utils instance.
      */
@@ -42,10 +48,7 @@ class TransferController extends Controller
     {
         $business_id = request()->session()->get('user.business_id');
 
-        if (!(auth()->user()->can('superadmin') ||$this->moduleUtil->hasThePermissionInSubscription($business_id, 'accounting_module') ||auth()->user()->can('accounting.view_transfer')))
-        {
-            abort(403, 'Unauthorized action.');
-        }
+        $this->authorizeAccounting(['accounting.view_transfer']);
 
         $can_delete_transfer = auth()->user()->can('accounting.delete_transfer');
         $can_edit_transfer = auth()->user()->can('accounting.edit_transfer');
@@ -55,13 +58,14 @@ class TransferController extends Controller
         if (request()->ajax()) {
             $transfers = AccountingAccTransMapping::where('accounting_acc_trans_mappings.business_id', $business_id)
                 ->join('users as u', 'accounting_acc_trans_mappings.created_by', 'u.id')
+                // Money leaves the "from" account (credit) and enters the "to" account (debit)
                 ->join('accounting_accounts_transactions as from_transaction', function ($join) {
                     $join->on('from_transaction.acc_trans_mapping_id', '=', 'accounting_acc_trans_mappings.id')
-                        ->where('from_transaction.type', 'debit');
+                        ->where('from_transaction.type', 'credit');
                 })
                 ->join('accounting_accounts_transactions as to_transaction', function ($join) {
                     $join->on('to_transaction.acc_trans_mapping_id', '=', 'accounting_acc_trans_mappings.id')
-                        ->where('to_transaction.type', 'credit');
+                        ->where('to_transaction.type', 'debit');
                 })
                 ->join(
                     'accounting_accounts as from_account',
@@ -79,6 +83,8 @@ class TransferController extends Controller
                     'accounting_acc_trans_mappings.ref_no',
                     'accounting_acc_trans_mappings.operation_date',
                     'accounting_acc_trans_mappings.note',
+                    'accounting_acc_trans_mappings.reversed_by_id',
+                    'accounting_acc_trans_mappings.reversal_of_id',
                     DB::raw("CONCAT(COALESCE(u.surname, ''),' ',COALESCE(u.first_name, ''),' ',COALESCE(u.last_name,'')) 
                             as added_by"),
                     'from_transaction.amount',
@@ -114,7 +120,8 @@ class TransferController extends Controller
                                     </span>
                                 </button>
                                 <ul class="dropdown-menu dropdown-menu-left" role="menu">';
-                        if (($is_admin || $can_edit_transfer||$is_superadmin||$is_superadmin)) {
+                        $locked = ! empty($row->reversed_by_id) || ! empty($row->reversal_of_id);
+                        if (($is_admin || $can_edit_transfer || $is_superadmin) && ! $locked) {
                             $html .= '<li>
                                 <a href="#" data-href="' . action(
                                 [\Modules\Accounting\Http\Controllers\TransferController::class, 'edit'],
@@ -124,10 +131,10 @@ class TransferController extends Controller
                                 </a>
                             </li>';
                         }
-                        if (($is_admin || $can_delete_transfer||$is_superadmin)) {
+                        if (($is_admin || $can_delete_transfer || $is_superadmin) && ! $locked) {
                             $html .= '<li>
                                     <a href="#" data-href="' . action([\Modules\Accounting\Http\Controllers\TransferController::class, 'destroy'], [$row->id]) . '" class="delete_transfer_button">
-                                        <i class="fas fa-trash" aria-hidden="true"></i>' . __('messages.delete') . '
+                                        <i class="fas fa-undo" aria-hidden="true"></i>' . __('accounting::lang.reverse_entry') . '
                                     </a>
                                     </li>';
                         }
@@ -147,7 +154,10 @@ class TransferController extends Controller
                     $query->whereRaw("CONCAT(COALESCE(u.surname, ''), ' ', 
                     COALESCE(u.first_name, ''), ' ', COALESCE(u.last_name, '')) like ?", ["%{$keyword}%"]);
                 })
-                ->rawColumns(['action'])
+                ->editColumn('ref_no', function ($row) {
+                    return LedgerService::refWithState($row);
+                })
+                ->rawColumns(['action', 'ref_no'])
                 ->make(true);
         }
 
@@ -163,10 +173,7 @@ class TransferController extends Controller
     {
         $business_id = request()->session()->get('user.business_id');
 
-        if (!(auth()->user()->can('superadmin') || $this->moduleUtil->hasThePermissionInSubscription($business_id, 'accounting_module') || auth()->user()->can('accounting.add_transfer')))
-         {
-            abort(403, 'Unauthorized action.');
-        }
+        $this->authorizeAccounting(['accounting.add_transfer']);
 
         if (request()->ajax()) {
             return view('accounting::transfer.create');
@@ -183,23 +190,25 @@ class TransferController extends Controller
     {
         $business_id = request()->session()->get('user.business_id');
 
-      
+        $this->authorizeAccounting(['accounting.add_transfer']);
+
+        try {
+            $data = $this->prepareTransfer($request, $business_id);
+        } catch (\InvalidArgumentException $e) {
+            return ['success' => 0, 'msg' => $e->getMessage()];
+        }
 
         try {
             DB::beginTransaction();
 
             $user_id = request()->session()->get('user.id');
-
-            $from_account = $request->get('from_account');
-            $to_account = $request->get('to_account');
-            $amount = $request->get('amount');
-            $date = $this->util->uf_date($request->get('operation_date'), true);
+            $date = $data['date'];
 
             $accounting_settings = $this->accountingUtil->getAccountingSettings($business_id);
 
             $ref_no = $request->get('ref_no');
-            $ref_count = $this->util->setAndGetReferenceCount('accounting_transfer');
             if (empty($ref_no)) {
+                $ref_count = $this->util->setAndGetReferenceCount('accounting_transfer');
                 $prefix = !empty($accounting_settings['transfer_prefix']) ?
                     $accounting_settings['transfer_prefix'] : '';
 
@@ -218,17 +227,18 @@ class TransferController extends Controller
 
             $from_transaction_data = [
                 'acc_trans_mapping_id' => $acc_trans_mapping->id,
-                'amount' => $this->util->num_uf($amount),
-                'type' => 'debit',
+                'amount' => $data['amount'],
+                // Money leaves the "from" account (credit) and enters the "to" account (debit)
+                'type' => 'credit',
                 'sub_type' => 'transfer',
-                'accounting_account_id' => $from_account,
+                'accounting_account_id' => $data['from_account'],
                 'created_by' => $user_id,
                 'operation_date' => $date,
             ];
 
             $to_transaction_data = $from_transaction_data;
-            $to_transaction_data['accounting_account_id'] = $to_account;
-            $to_transaction_data['type'] = 'credit';
+            $to_transaction_data['accounting_account_id'] = $data['to_account'];
+            $to_transaction_data['type'] = 'debit';
 
             AccountingAccountsTransaction::create($from_transaction_data);
             AccountingAccountsTransaction::create($to_transaction_data);
@@ -245,7 +255,7 @@ class TransferController extends Controller
 
             $output = [
                 'success' => 0,
-                'msg' => __('messages.something_went_wrong'),
+                'msg' => \Modules\Accounting\Services\LedgerService::userMessage($e),
             ];
         }
 
@@ -273,23 +283,78 @@ class TransferController extends Controller
     {
         $business_id = request()->session()->get('user.business_id');
 
-        if (request()->ajax()) {
-            $mapping_transaction = AccountingAccTransMapping::where('id', $id)
-                ->where('business_id', $business_id)->firstOrFail();
+        $this->authorizeAccounting(['accounting.edit_transfer']);
 
-            $debit_tansaction = AccountingAccountsTransaction::where('acc_trans_mapping_id', $id)
-                ->where('type', 'debit')
-                ->first();
-            $credit_tansaction = AccountingAccountsTransaction::where('acc_trans_mapping_id', $id)
-                ->where('type', 'credit')
-                ->first();
+        if (request()->ajax()) {
+            [$mapping_transaction, $from_transaction, $to_transaction] = $this->transferLines($business_id, $id);
+
+            $account_names = AccountingAccount::where('business_id', $business_id)
+                ->whereIn('id', [$from_transaction->accounting_account_id, $to_transaction->accounting_account_id])
+                ->pluck('name', 'id')
+                ->toArray();
 
             return view('accounting::transfer.edit')->with(compact(
                 'mapping_transaction',
-                'debit_tansaction',
-                'credit_tansaction'
+                'from_transaction',
+                'to_transaction',
+                'account_names'
             ));
         }
+    }
+
+    /**
+     * Returns the transfer header with its "from" (credit) and "to" (debit) lines, scoped to the business.
+     */
+    private function transferLines($business_id, $id)
+    {
+        $mapping_transaction = AccountingAccTransMapping::where('id', $id)
+            ->where('business_id', $business_id)
+            ->where('type', 'transfer')
+            ->firstOrFail();
+
+        $from_transaction = AccountingAccountsTransaction::where('acc_trans_mapping_id', $id)
+            ->where('type', 'credit')
+            ->firstOrFail();
+        $to_transaction = AccountingAccountsTransaction::where('acc_trans_mapping_id', $id)
+            ->where('type', 'debit')
+            ->firstOrFail();
+
+        return [$mapping_transaction, $from_transaction, $to_transaction];
+    }
+
+    /**
+     * Validates a transfer request and returns its normalized data.
+     *
+     * @throws \InvalidArgumentException
+     */
+    private function prepareTransfer(Request $request, $business_id)
+    {
+        $from_account = (int) $request->get('from_account');
+        $to_account = (int) $request->get('to_account');
+        $amount = (float) $this->util->num_uf($request->get('amount'));
+
+        if (empty($from_account) || empty($to_account)) {
+            throw new \InvalidArgumentException(__('accounting::lang.transfer_accounts_required'));
+        }
+        if ($from_account === $to_account) {
+            throw new \InvalidArgumentException(__('accounting::lang.transfer_same_account'));
+        }
+        if ($amount <= 0) {
+            throw new \InvalidArgumentException(__('accounting::lang.transfer_invalid_amount'));
+        }
+        $this->accountingUtil->assertPostableAccount($business_id, $from_account);
+        $this->accountingUtil->assertPostableAccount($business_id, $to_account);
+
+        try {
+            $date = $this->util->uf_date($request->get('operation_date'), true);
+        } catch (\Exception $e) {
+            $date = null;
+        }
+        if (empty($date)) {
+            throw new \InvalidArgumentException(__('accounting::lang.transfer_invalid_date'));
+        }
+
+        return compact('from_account', 'to_account', 'amount', 'date');
     }
 
     /**
@@ -302,44 +367,47 @@ class TransferController extends Controller
     public function update(Request $request, $id)
     {
         $business_id = request()->session()->get('user.business_id');
+
+        $this->authorizeAccounting(['accounting.edit_transfer']);
+
+        [$mapping_transaction, $from_transaction, $to_transaction] = $this->transferLines($business_id, $id);
+
         try {
-            $mapping_transaction = AccountingAccTransMapping::where('id', $id)
-                ->where('business_id', $business_id)->firstOrFail();
+            $data = $this->prepareTransfer($request, $business_id);
+        } catch (\InvalidArgumentException $e) {
+            return ['success' => 0, 'msg' => $e->getMessage()];
+        }
 
-            $debit_tansaction = AccountingAccountsTransaction::where('acc_trans_mapping_id', $id)
-                ->where('type', 'debit')
-                ->first();
-            $credit_tansaction = AccountingAccountsTransaction::where('acc_trans_mapping_id', $id)
-                ->where('type', 'credit')
-                ->first();
+        if ($mapping_transaction->isReversed() || $mapping_transaction->isReversal()) {
+            return ['success' => 0, 'msg' => __('accounting::lang.reversed_entry_not_editable')];
+        }
 
+        try {
             DB::beginTransaction();
-            $from_account = $request->get('from_account');
-            $to_account = $request->get('to_account');
-            $amount = $request->get('amount');
-            $date = $this->util->uf_date($request->get('operation_date'), true);
+            $before = LedgerService::snapshot($mapping_transaction);
+            $date = $data['date'];
 
+            // Keep the existing reference when the field is left empty
             $ref_no = $request->get('ref_no');
-            $ref_count = $this->util->setAndGetReferenceCount('accounting_transfer');
-            if (empty($ref_no)) {
-                //Generate reference number
-                $ref_no = $this->util->generateReferenceNumber('accounting_transfer', $ref_count);
+            if (! empty($ref_no)) {
+                $mapping_transaction->ref_no = $ref_no;
             }
-
-            $mapping_transaction->ref_no = $ref_no;
             $mapping_transaction->note = $request->get('note');
             $mapping_transaction->operation_date = $date;
             $mapping_transaction->save();
 
-            $debit_tansaction->accounting_account_id = $from_account;
-            $debit_tansaction->operation_date = $date;
-            $debit_tansaction->amount = $this->util->num_uf($amount);
-            $debit_tansaction->save();
+            $from_transaction->accounting_account_id = $data['from_account'];
+            $from_transaction->operation_date = $date;
+            $from_transaction->amount = $data['amount'];
+            $from_transaction->save();
 
-            $credit_tansaction->accounting_account_id = $to_account;
-            $credit_tansaction->operation_date = $date;
-            $credit_tansaction->amount = $this->util->num_uf($amount);
-            $credit_tansaction->save();
+            $to_transaction->accounting_account_id = $data['to_account'];
+            $to_transaction->operation_date = $date;
+            $to_transaction->amount = $data['amount'];
+            $to_transaction->save();
+
+            LedgerService::audit($business_id, 'updated', 'entry', $mapping_transaction->id, $mapping_transaction->ref_no,
+                __('accounting::lang.audit_updated_desc', ['ref' => $mapping_transaction->ref_no]), $before, LedgerService::snapshot($mapping_transaction->fresh()));
 
             DB::commit();
 
@@ -353,7 +421,7 @@ class TransferController extends Controller
 
             $output = [
                 'success' => 0,
-                'msg' => __('messages.something_went_wrong'),
+                'msg' => \Modules\Accounting\Services\LedgerService::userMessage($e),
             ];
         }
 
@@ -370,27 +438,16 @@ class TransferController extends Controller
     {
         $business_id = request()->session()->get('user.business_id');
 
-        if (
-            !(auth()->user()->can('superadmin') ||
-                $this->moduleUtil->hasThePermissionInSubscription($business_id, 'accounting_module')) ||
-            !(auth()->user()->can('accounting.delete_transfer'))
-        ) {
-            abort(403, 'Unauthorized action.');
-        }
+        $this->authorizeAccounting(['accounting.delete_transfer']);
 
         $user_id = request()->session()->get('user.id');
 
         $acc_trans_mapping = AccountingAccTransMapping::where('id', $id)
-            ->where('business_id', $business_id)->firstOrFail();
+            ->where('business_id', $business_id)
+            ->where('type', 'transfer')
+            ->firstOrFail();
 
-        if (!empty($acc_trans_mapping)) {
-            $acc_trans_mapping->delete();
-            AccountingAccountsTransaction::where('acc_trans_mapping_id', $id)->delete();
-        }
-
-        return [
-            'success' => 1,
-            'msg' => __('lang_v1.deleted_success'),
-        ];
+        // A posted transfer is never deleted: it is cancelled by a reversing entry
+        return LedgerService::reverseResponse($acc_trans_mapping, request()->input('reason'));
     }
 }

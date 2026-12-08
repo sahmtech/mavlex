@@ -13,10 +13,15 @@ use App\Utils\TransactionUtil;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Modules\Accounting\Http\Controllers\Concerns\AuthorizesAccounting;
+use Modules\Accounting\Services\LedgerService;
+use Modules\Accounting\Services\VoucherService;
 use Yajra\DataTables\Facades\DataTables;
 
 class ReceiptVouchersController extends Controller
 {
+    use AuthorizesAccounting;
+
     protected $transactionUtil;
 
     protected $moduleUtil;
@@ -30,26 +35,11 @@ class ReceiptVouchersController extends Controller
     protected function index()
     {
         $business_id = request()->session()->get('user.business_id');
-        $is_superadmin = auth()->user()->can('superadmin');
+        $this->authorizeAccounting(['accounting.receipt_vouchers']);
 
-        $is_admin =  auth()->user()->can('Admin#' . request()->session()->get('user.business_id'));
-        $can_receipt_vouchers = auth()->user()->can('accounting.receipt_vouchers');
-        $can_print_receipt_vouchers = auth()->user()->can('accounting.print_receipt_vouchers');
-        if (!($is_admin || $can_receipt_vouchers || $is_superadmin)) {
-            return redirect()->route('home')->with('status', [
-                'success' => false,
-                'msg' => __('message.unauthorized'),
-            ]);
-        }
+        $is_admin = $is_superadmin = false;
+        $can_print_receipt_vouchers = $this->accountingAllowed(['accounting.print_receipt_vouchers']);
 
-        $transactions = TransactionPayment::where('business_id', $business_id)->with('transaction');
-
-        $transactions->where(function ($q) {
-            $q->where('payment_type', 'credit')->orWhereHas('transaction', function ($q) {
-                $q->where('type', 'sell');
-            });
-        })->orderBy('id');
-        // error_log($transactions);
         $contacts = Contact::where('business_id', $business_id)->whereNot('id', 1)->where('type', 'customer')->get();
         $transactionUtil = new TransactionUtil();
         $moduleUtil = new ModuleUtil();
@@ -57,66 +47,9 @@ class ReceiptVouchersController extends Controller
         $payment_types = $transactionUtil->payment_types(null, true, $business_id);
 
         if (request()->ajax()) {
-            if (!empty(request()->start_date) && !empty(request()->end_date)) {
-                $start = request()->start_date;
-                $end =  request()->end_date;
-                $transactions->whereDate('created_at', '>=', $start)
-                    ->whereDate('created_at', '<=', $end);
-            }
-            if (\request()->customer_id) {
-                $transactions->where('payment_for', request()->customer_id);
-            }
-            if (\request()->payment_status) {
-                $transactions->whereHas('transaction', function ($q) {
-                    $q->where('payment_status', request()->payment_status);
-                });
-            }
-
-            // $transactions->where('business_id', $business_id);
-
-            return Datatables::of($transactions)
-                ->addColumn(
-                    'action',
-                    function ($row) {
-                        return '<button type="button" class="btn btn-primary btn-xs view_payment" style="width:100%"
-                data-href="' . action([\App\Http\Controllers\TransactionPaymentController::class, "view_receipt_vouchers"], [$row->id]) . '"><i class="fa fa-print" style="padding-left: 4px;padding-right: 4px;"></i>طباعة
-                    </button>';
-                    }
-                )
-                ->addColumn(
-                    'voucher_number',
-                    function ($row) {
-                        return $row->transaction?->invoice_no;
-                    }
-                )
-                ->addColumn(
-                    'business_id',
-                    function ($row) {
-                        return $row->business_id;
-                    }
-                )
-                ->addColumn(
-                    'contact_id',
-                    function ($row) {
-                        if ($row->contact) {
-                            return $row->contact->name ?: '';
-                        } elseif ($row->transaction) {
-                            return $row->transaction->contact ? $row->transaction->contact->first_name ?: '' : '';
-                        } else {
-                            return '';
-                        }
-                    }
-                )
-                ->editColumn('created_at', function ($row) {
-                    return $row->created_at->format('Y-m-d g:i A');
-                })
-                ->rawColumns([
-                    'voucher_number',
-                    'contact_id',
-                    'action',
-                    'business_id'
-                ])
-                ->make(true);
+            // The voucher documents (own numbering), not every payment of the business
+            return app(VoucherService::class)->dataTable($business_id, 'receipt', request(), $can_print_receipt_vouchers,
+                $this->accountingAllowed(['accounting.cancel_receipt_vouchers']));
         }
 
         return view('accounting::receipt_vouchers.index', compact('payment_types', 'accounts', 'contacts'));
@@ -124,6 +57,8 @@ class ReceiptVouchersController extends Controller
 
     protected function store(Request $request)
     {
+        $this->authorizeAccounting(['accounting.add_receipt_vouchers']);
+
         $transaction_id = $request->input('transaction_id');
         if ($transaction_id) {
             try {
@@ -157,9 +92,8 @@ class ReceiptVouchersController extends Controller
 
                     DB::beginTransaction();
 
-                    $ref_count = $this->transactionUtil->setAndGetReferenceCount_SellPyment($prefix_type);
-                    //Generate reference number
-                    $inputs['payment_ref_no'] = $this->transactionUtil->generateReferenceNumber($prefix_type, $ref_count);
+                    // The payment reference is the voucher number (own receipt voucher numbering)
+                    LedgerService::assertOpen($business_id, $inputs['paid_on']);
 
                     $inputs['business_id'] = $request->session()->get('business.id');
                     $inputs['document'] = $this->transactionUtil->uploadFile($request, 'document', 'documents');
@@ -173,6 +107,7 @@ class ReceiptVouchersController extends Controller
 
                     if (!empty($inputs['amount'])) {
                         $tp = TransactionPayment::create($inputs);
+                        $voucher_no = app(VoucherService::class)->registerPayment('receipt', $tp, $transaction->contact_id)->voucher_no;
                         $inputs['transaction_type'] = $transaction->type;
                         event(new TransactionPaymentAdded($tp, $inputs));
                     }
@@ -188,13 +123,13 @@ class ReceiptVouchersController extends Controller
 
                 $output = [
                     'success' => true,
-                    'msg' => __('purchase.payment_added_success'),
+                    'msg' => ! empty($voucher_no) ? __('accounting::lang.voucher_saved', ['no' => $voucher_no]) : __('purchase.payment_added_success'),
                 ];
             } catch (\Exception $e) {
                 DB::rollBack();
                 $msg = __('messages.something_went_wrong');
 
-                if (get_class($e) == \App\Exceptions\AdvanceBalanceNotAvailable::class) {
+                if (get_class($e) == \App\Exceptions\AdvanceBalanceNotAvailable::class || $e instanceof \Modules\Accounting\Exceptions\PeriodLockedException) {
                     $msg = $e->getMessage();
                 } else {
                     Log::emergency('File:' . $e->getFile() . 'Line:' . $e->getLine() . 'Message:' . $e->getMessage());
@@ -213,7 +148,9 @@ class ReceiptVouchersController extends Controller
                 DB::beginTransaction();
 
                 $business_id = request()->session()->get('business.id');
+                LedgerService::assertOpen($business_id, $this->transactionUtil->uf_date($request->input('paid_on'), true));
                 $tp = $this->transactionUtil->payContact($request);
+                $voucher_no = app(VoucherService::class)->registerPayment('receipt', $tp, $request->input('contact_id'))->voucher_no;
                 $pos_settings = !empty(session()->get('business.pos_settings')) ? json_decode(session()->get('business.pos_settings'), true) : [];
                 $enable_cash_denomination_for_payment_methods = !empty($pos_settings['enable_cash_denomination_for_payment_methods']) ? $pos_settings['enable_cash_denomination_for_payment_methods'] : [];
                 //add cash denomination
@@ -238,7 +175,7 @@ class ReceiptVouchersController extends Controller
                 DB::commit();
                 $output = [
                     'success' => true,
-                    'msg' => __('purchase.payment_added_success'),
+                    'msg' => __('accounting::lang.voucher_saved', ['no' => $voucher_no]),
                 ];
             } catch (\Exception $e) {
                 DB::rollBack();
@@ -246,7 +183,7 @@ class ReceiptVouchersController extends Controller
 
                 $output = [
                     'success' => false,
-                    'msg' => 'File:' . $e->getFile() . 'Line:' . $e->getLine() . 'Message:' . $e->getMessage(),
+                    'msg' => \Modules\Accounting\Services\LedgerService::userMessage($e),
                 ];
             }
 
@@ -256,10 +193,15 @@ class ReceiptVouchersController extends Controller
 
     protected function loadNeededData(Request $request)
     {
+        $business_id = $request->session()->get('user.business_id');
+
+        $this->authorizeAccounting(['accounting.add_receipt_vouchers', 'accounting.receipt_vouchers']);
+
         if ($request->contact_id) {
-            $contact = Contact::query()->where('id', $request->contact_id)->first();
+            $contact = Contact::where('business_id', $business_id)->where('id', $request->contact_id)->first();
             if ($contact) {
-                $trans = $contact->transactions()
+                $trans = Transaction::where('business_id', $business_id)
+                    ->where('contact_id', $contact->id)
                     ->where('status', 'final')
                     ->whereIn('payment_status', ['due', 'partial'])
                     ->get()
@@ -268,7 +210,7 @@ class ReceiptVouchersController extends Controller
             }
         }
         if ($request->transaction_id) {
-            $transaction = Transaction::query()->where('type', 'sell')->where('id', $request->transaction_id)->first();
+            $transaction = Transaction::where('business_id', $business_id)->where('type', 'sell')->where('id', $request->transaction_id)->first();
             if ($transaction) {
                 $transactionUtil = new TransactionUtil();
                 $paid_amount = $transactionUtil->getTotalPaid($request->transaction_id);

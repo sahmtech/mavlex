@@ -183,5 +183,18 @@
             </div>
         </div>
 
+        <div class="col-sm-4">
+            <div class="form-group">
+                <div class="checkbox">
+                  <label>
+                    {!! Form::checkbox('common_settings[allow_negative_stock_transfer]', 1,
+                        !empty($common_settings['allow_negative_stock_transfer']) ? true : false,
+                    [ 'class' => 'input-icheck']); !!} {{ __( 'lang_v1.allow_negative_stock_transfer' ) }}
+                  </label>
+                  @show_tooltip(__('lang_v1.allow_negative_stock_transfer_help'))
+                </div>
+            </div>
+        </div>
+
     </div>
 </div>

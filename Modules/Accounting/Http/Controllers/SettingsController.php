@@ -2,6 +2,8 @@
 
 namespace Modules\Accounting\Http\Controllers;
 
+use Modules\Accounting\Http\Controllers\Concerns\AuthorizesAccounting;
+
 use App\Business;
 use App\Utils\ModuleUtil;
 use Illuminate\Http\Request;
@@ -20,6 +22,8 @@ use Modules\Accounting\Entities\AccountingMappingSettingAutoMigration;
 
 class SettingsController extends Controller
 {
+    use AuthorizesAccounting;
+
     protected $accountingUtil;
 
     /**
@@ -43,9 +47,7 @@ class SettingsController extends Controller
         $business_id = request()->session()->get('user.business_id');
 
 
-        if (!(auth()->user()->can('Admin#' . request()->session()->get('user.business_id')) || auth()->user()->can('superadmin') || $this->moduleUtil->hasThePermissionInSubscription($business_id, 'accounting_module') || auth()->user()->can('accounting.settings'))) {
-            abort(403, 'Unauthorized action.');
-        }
+        $this->authorizeAccounting(['accounting.settings']);
 
         $account_sub_types = AccountingAccountType::where('account_type', 'sub_type')
             ->where(function ($q) use ($business_id) {
@@ -70,30 +72,42 @@ class SettingsController extends Controller
             $business_id = request()->session()->get('user.business_id');
 
 
-        if (!(auth()->user()->can('Admin#' . request()->session()->get('user.business_id')) || auth()->user()->can('superadmin') || $this->moduleUtil->hasThePermissionInSubscription($business_id, 'accounting_module') || auth()->user()->can('accounting.rest_accounting_data'))) {
-            abort(403, 'Unauthorized action.');
+        $this->authorizeAccounting(['accounting.rest_accounting_data']);
+
+        // Destructive action: POST only, confirmed with the current user's password
+        if (! request()->isMethod('post') || ! \Illuminate\Support\Facades\Hash::check((string) request()->input('password'), auth()->user()->password)) {
+            return ['success' => false, 'msg' => __('accounting::lang.reset_wrong_password')];
         }
 
-        //reset logic
-        AccountingBudget::join('accounting_accounts', 'accounting_budgets.accounting_account_id', '=', 'accounting_accounts.id')
-            ->where('accounting_accounts.business_id', $business_id)
-            ->delete();
+        \Log::warning('Accounting data reset', ['business_id' => $business_id, 'user_id' => auth()->user()->id]);
 
-        AccountingAccountType::where('business_id', $business_id)
-            ->delete();
+        try {
+            \Illuminate\Support\Facades\DB::transaction(function () use ($business_id) {
+                AccountingBudget::join('accounting_accounts', 'accounting_budgets.accounting_account_id', '=', 'accounting_accounts.id')
+                    ->where('accounting_accounts.business_id', $business_id)
+                    ->delete();
 
-        AccountingAccTransMapping::where('business_id', $business_id)->delete();
+                AccountingAccountType::where('business_id', $business_id)
+                    ->delete();
 
-        AccountingAccountsTransaction::join('accounting_accounts', 'accounting_accounts_transactions.accounting_account_id', '=', 'accounting_accounts.id')
-            ->where('business_id', $business_id)->delete();
+                AccountingAccTransMapping::where('business_id', $business_id)->delete();
 
-        AccountingAccount::where('business_id', $business_id)->delete();
+                AccountingAccountsTransaction::join('accounting_accounts', 'accounting_accounts_transactions.accounting_account_id', '=', 'accounting_accounts.id')
+                    ->where('accounting_accounts.business_id', $business_id)->delete();
 
-        AccountingAccTransMappingSettingAutoMigration::where('business_id', $business_id)->delete();
+                AccountingAccount::where('business_id', $business_id)->delete();
 
-        AccountingMappingSettingAutoMigration::where('business_id', $business_id)->delete();
+                AccountingAccTransMappingSettingAutoMigration::where('business_id', $business_id)->delete();
 
-        return redirect()->back();
+                AccountingMappingSettingAutoMigration::where('business_id', $business_id)->delete();
+            });
+        } catch (\Exception $e) {
+            \Log::emergency('File:'.$e->getFile().'Line:'.$e->getLine().'Message:'.$e->getMessage());
+
+            return ['success' => false, 'msg' => __('messages.something_went_wrong')];
+        }
+
+        return ['success' => true, 'msg' => __('accounting::lang.reset_done')];
     }
 
     /**
@@ -116,11 +130,14 @@ class SettingsController extends Controller
     {
         $business_id = request()->session()->get('user.business_id');
 
-        if (!(auth()->user()->can('Admin#' . request()->session()->get('user.business_id')) ||  auth()->user()->can('superadmin') || $this->moduleUtil->hasThePermissionInSubscription($business_id, 'accounting_module') || auth()->user()->can('accounting.settings'))) {
-            abort(403, 'Unauthorized action.');
-        }
+        $this->authorizeAccounting(['accounting.settings']);
         try {
-            $accounting_settings = $request->only(['journal_entry_prefix', 'transfer_prefix', 'accounting_default_map']);
+            // Merge into the stored settings so keys managed elsewhere (e.g. the opening balance
+            // equity account) are not lost
+            $accounting_settings = array_merge(
+                (array) $this->accountingUtil->getAccountingSettings($business_id),
+                $request->only(['journal_entry_prefix', 'transfer_prefix', 'accounting_default_map'])
+            );
 
             Business::where('id', $business_id)
                 ->update(['accounting_settings' => json_encode($accounting_settings)]);

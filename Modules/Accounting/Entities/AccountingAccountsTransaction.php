@@ -8,6 +8,16 @@ class AccountingAccountsTransaction extends Model
 {
     protected $guarded = [];
 
+    protected static function booted()
+    {
+        // Closed periods: no line may be created, changed or deleted in a locked month
+        foreach (['creating', 'updating', 'deleting'] as $event) {
+            static::$event(function ($line) use ($event) {
+                \Modules\Accounting\Services\LedgerService::guardLine($line, $event);
+            });
+        }
+    }
+
     public function account()
     {
         return $this->belongsTo('Modules\Accounting\Entities\AccountingAccount', 'accounting_account_id');

@@ -20,30 +20,32 @@ class AccountingServiceProvider extends ServiceProvider
         $this->registerFactories();
         $this->loadMigrationsFrom(__DIR__.'/../Database/Migrations');
 
-        $this->app['events']->listen(\App\Events\SellCreatedOrModified::class, 
-        \Modules\Accounting\Listeners\MapSellTransaction::class);
+        // Automatic posting engine. It replaces the old per-location "default map" listeners
+        // (MapSellTransaction, MapPaymentTransaction, ...), which only covered some screens and
+        // would post the same operations twice.
+        \App\Transaction::saved(function ($transaction) {
+            \Modules\Accounting\Utils\AutoPostingEngine::queueTransaction($transaction->id);
+        });
+        \App\Transaction::deleted(function ($transaction) {
+            app(\Modules\Accounting\Utils\AutoPostingEngine::class)->removeTransactionEntries($transaction->id);
+        });
+        \App\TransactionPayment::saved(function ($payment) {
+            \Modules\Accounting\Utils\AutoPostingEngine::queuePayment($payment->id);
+        });
+        \App\TransactionPayment::deleted(function ($payment) {
+            app(\Modules\Accounting\Utils\AutoPostingEngine::class)->removePaymentEntries($payment->id);
+        });
 
-        $this->app['events']->listen(\App\Events\TransactionPaymentAdded::class, 
-        \Modules\Accounting\Listeners\MapPaymentTransaction::class);
-
-        $this->app['events']->listen(\App\Events\TransactionPaymentUpdated::class, 
-        \Modules\Accounting\Listeners\MapPaymentTransaction::class);
-
-        $this->app['events']->listen(\App\Events\TransactionPaymentDeleted::class, 
-        \Modules\Accounting\Listeners\MapPaymentTransaction::class);
-
-        $this->app['events']->listen(\App\Events\PurchaseCreatedOrModified::class, 
-        \Modules\Accounting\Listeners\MapPurchaseTransaction::class);
-
-        $this->app['events']->listen(\App\Events\ExpenseCreatedOrModified::class, 
-        \Modules\Accounting\Listeners\MapExpenseTransactions::class);
-
+        // Every customer / supplier has its own ledger account in the chart of accounts
         \App\Contact::created(function ($contact) {
             \Modules\Accounting\Utils\AccountingUtil::createContactLedger($contact);
         });
 
         \App\Contact::updated(function ($contact) {
             \Modules\Accounting\Utils\AccountingUtil::syncContactLedgerName($contact);
+            if ($contact->wasChanged('type')) {
+                \Modules\Accounting\Utils\AccountingUtil::createContactLedger($contact);
+            }
         });
     }
 

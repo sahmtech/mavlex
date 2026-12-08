@@ -56,7 +56,7 @@
                         <div class="col-md-3">
                             <div class="form-group">
                                 {!! Form::label('start_date_filter', __('accounting::lang.from_date') . ':') !!}
-                                {!! Form::date('start_date_filter', null, [
+                                {!! Form::date('start_date_filter', $period['start'], [
                                     'class' => 'form-control',
                                     'placeholder' => __('lang_v1.select_start_date'),
                                     'id' => 'start_date_filter',
@@ -67,7 +67,7 @@
                         <div class="col-md-3">
                             <div class="form-group">
                                 {!! Form::label('end_date_filter', __('accounting::lang.to_date') . ':') !!}
-                                {!! Form::date('end_date_filter', null, [
+                                {!! Form::date('end_date_filter', $period['end'], [
                                     'class' => 'form-control',
                                     'placeholder' => __('lang_v1.select_end_date'),
                                     'id' => 'end_date_filter',
@@ -104,9 +104,10 @@
         <div class="box box-warning">
             <div class="box-header with-border text-center">
                 <h2 class="box-title">@lang('accounting::lang.trial_balance')</h2>
-                {{-- <p>{{ @format_date($start_date) }} ~ {{ @format_date($end_date) }}</p> --}}
+                <p id="tb_period" class="text-muted" style="margin:4px 0 0"></p>
             </div>
-
+            <div id="tb_balance_alert" class="alert alert-danger" style="display:none; margin:10px 15px 0"></div>
+            <div id="tb_balance_ok" class="text-success text-center" style="display:none; margin-top:8px"><i class="fas fa-check-circle"></i> @lang('accounting::lang.trial_balance_balanced')</div>
             <div class="box-body">
                 <div class="table-responsive">
                     <table class="table table-stripped table-bordered" id="accounts-table">
@@ -181,6 +182,8 @@
 
             accounts_table = $('#accounts-table').DataTable({
                 processing: true,
+                ordering: false,
+                pageLength: 100,
                 serverSide: true,
                 ajax: {
                     url: "{{ route('accounting.trialBalance') }}",
@@ -273,6 +276,15 @@
                 ],
                 "footerCallback": function(row, data, start, end, display) {
                     var api = this.api();
+                    var json = api.ajax.json() || {};
+                    $('#tb_period').text(json.period_label || '');
+                    if (json.is_balanced === false) {
+                        $('#tb_balance_alert').html('<i class="fas fa-exclamation-triangle"></i> ' + json.balance_message).show();
+                        $('#tb_balance_ok').hide();
+                    } else if (json.is_balanced === true) {
+                        $('#tb_balance_alert').hide();
+                        $('#tb_balance_ok').show();
+                    }
 
                     var debit_opening_total = api.column(2).data().reduce(function(a, b) {
                         return parseFloat(a) + parseFloat(b);
