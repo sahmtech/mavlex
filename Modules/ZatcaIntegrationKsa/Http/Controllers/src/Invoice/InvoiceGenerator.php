@@ -6,6 +6,8 @@ use Modules\ZatcaIntegrationKsa\Http\Controllers\src\Cert509XParser;
 use Modules\ZatcaIntegrationKsa\Http\Controllers\src\QRCodeString;
 use Modules\ZatcaIntegrationKsa\Http\Controllers\src\ZatcaConfig;
 use GuzzleHttp\Exception\ClientException;
+use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\Exception\ServerException;
 
 /**
  * A class defines zatca phase two invoice generator
@@ -550,12 +552,15 @@ class InvoiceGenerator
      */
     public function sendDocument(bool $isProduction = false): mixed
     {
+        $invoiceHash = $this->getInvoiceHashBaseEncoded();
+        $signedInvoice = $this->getSignedInvoiceEncoded();
+
         $options['json'] = [
-            'invoiceHash' => $this->getInvoiceHashBaseEncoded(),
+            'invoiceHash' => $invoiceHash,
             'uuid' => $this->invoiceUuid,
-            'invoice' => $this->getSignedInvoiceEncoded(),
+            'invoice' => $signedInvoice,
         ];
-        
+
         $url = ZatcaConfig::BaseUrl($this->env);
         if($isProduction){
             if($this->invoiceType == '0200000'){
@@ -567,7 +572,11 @@ class InvoiceGenerator
             $url .= '/compliance/invoices';
         }
 
-        $client = new \GuzzleHttp\Client(['verify' => false]);
+        $client = new \GuzzleHttp\Client([
+            'verify' => false,
+            'connect_timeout' => 15,
+            'timeout' => 40,
+        ]);
 
         $options['headers'] = [
             'Content-Type' => 'application/json',
@@ -582,20 +591,78 @@ class InvoiceGenerator
         }
         $options['auth'] = [$this->certificateEncoded,$this->certificateSecret];
 
-        try {
-            $request = $client->request('POST',$url,$options);
-            $response = json_decode($request->getBody()->getContents());
-            $xml = '';
-            if(!in_array($this->env,['developer-portal','simulation']) && $this->invoiceType != '0200000' && $isProduction == true){
-                $xml = $response->clearedInvoice;
-            }else{
-                $xml = $this->getSignedInvoiceEncoded();
+        $maxAttempts = 3;
+        $attempt = 0;
+
+        while ($attempt < $maxAttempts) {
+            $attempt++;
+            try {
+                $request = $client->request('POST', $url, $options);
+                $response = json_decode($request->getBody()->getContents());
+                $xml = '';
+                if(!in_array($this->env,['developer-portal','simulation']) && $this->invoiceType != '0200000' && $isProduction == true){
+                    $xml = $response->clearedInvoice ?? '';
+                }else{
+                    $xml = $signedInvoice;
+                }
+                return [
+                    'success' => true,
+                    'response' => $response,
+                    'hash' => $invoiceHash,
+                    'xml' => $xml,
+                    'signing_time' => $this->timestamp,
+                    'qr_value' => $this->extractQr($xml),
+                ];
+            } catch (ClientException $exception) {
+                $response = json_decode($exception->getResponse()->getBody()->getContents());
+                return ['success' => false, 'response' => $response, 'hash' => $invoiceHash];
+            } catch (ServerException $exception) {
+                $status = $exception->getResponse() ? $exception->getResponse()->getStatusCode() : 0;
+                $body = $exception->getResponse() ? (string) $exception->getResponse()->getBody() : '';
+                \Log::warning('ZATCA gateway error', [
+                    'status' => $status,
+                    'attempt' => $attempt,
+                    'url' => $url,
+                    'body' => mb_substr($body, 0, 300),
+                ]);
+                if ($attempt < $maxAttempts && in_array($status, [502, 503, 504], true)) {
+                    sleep($attempt * 2);
+                    continue;
+                }
+                return [
+                    'success' => false,
+                    'temporary' => true,
+                    'message' => __('zatcaintegrationksa::lang.zatca_gateway_unavailable', ['status' => $status ?: 502]),
+                    'hash' => $invoiceHash,
+                    'signing_time' => $this->timestamp,
+                ];
+            } catch (ConnectException $exception) {
+                \Log::warning('ZATCA connection error', [
+                    'attempt' => $attempt,
+                    'url' => $url,
+                    'error' => $exception->getMessage(),
+                ]);
+                if ($attempt < $maxAttempts) {
+                    sleep($attempt * 2);
+                    continue;
+                }
+                return [
+                    'success' => false,
+                    'temporary' => true,
+                    'message' => __('zatcaintegrationksa::lang.zatca_gateway_unreachable'),
+                    'hash' => $invoiceHash,
+                    'signing_time' => $this->timestamp,
+                ];
             }
-            return ['success' => true,'response' => $response , 'hash' => $this->getInvoiceHashBaseEncoded() , 'xml' => $xml, 'signing_time' => $this->timestamp , 'qr_value' => $this->extractQr($xml)];
-        } catch (ClientException $exception) {
-            $response = json_decode($exception->getResponse()->getBody()->getContents());
-            return ['success' => false,'response' => $response];
         }
+
+        return [
+            'success' => false,
+            'temporary' => true,
+            'message' => __('zatcaintegrationksa::lang.zatca_gateway_unavailable', ['status' => 502]),
+            'hash' => $invoiceHash,
+            'signing_time' => $this->timestamp,
+        ];
     }
 
     /**

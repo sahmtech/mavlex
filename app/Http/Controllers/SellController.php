@@ -356,6 +356,7 @@ class SellController extends Controller
 
             if ($is_zatca) {
                 $sells->addSelect('transactions.zatca_status');
+                $sells->addSelect(\DB::raw("(SELECT MAX(created_at) FROM zatca_documents WHERE zatca_documents.transaction_id = transactions.id AND zatca_documents.sent_to_zatca_status = 'success' AND zatca_documents.type = 'sale') as zatca_synced_at"));
 
                 if (! empty(request()->input('zatca_status'))) {
                     if (request()->input('zatca_status') == 'pending') {
@@ -636,6 +637,14 @@ class SellController extends Controller
 
                     return $status;
                 })
+                ->addColumn('zatca_synced_at', function ($row) use ($is_zatca) {
+                    if (! $is_zatca || empty($row->zatca_synced_at) || $row->zatca_status !== 'success') {
+                        return '';
+                    }
+
+                    return $this->transactionUtil->format_date($row->zatca_synced_at, true);
+                })
+                ->orderColumn('zatca_synced_at', 'zatca_synced_at $1')
                 ->editColumn('zatca_status', function ($row) use ($is_zatca) {
                     $status = '';
                     if($is_zatca){

@@ -400,6 +400,13 @@ class StockAdjustmentController extends Controller
 
             $business_id = $request->session()->get('user.business_id');
             $product = $this->productUtil->getDetailsFromVariation($variation_id, $business_id, $location_id);
+            if ($request->session()->get('business.accounting_method') === 'avco' && ! empty($location_id)) {
+                $average_cost = $this->transactionUtil->getAveragePurchaseUnitCost($business_id, $variation_id, $location_id);
+                if (! empty($average_cost)) {
+                    $product->last_purchased_price = $average_cost['purchase_price_inc_tax'];
+                    $product->default_purchase_price = $average_cost['purchase_price'];
+                }
+            }
             $product->formatted_qty_available = $this->productUtil->num_f($product->qty_available);
             $type = ! empty($request->input('type')) ? $request->input('type') : 'stock_adjustment';
 

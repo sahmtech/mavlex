@@ -18,6 +18,24 @@
 			  	</a>
 			</li>
 
+			<li class="{{ $request->segment(2) == 'communicator' ? 'active active-sub' : '' }}">
+				<a href="{{action([\Modules\Superadmin\Http\Controllers\CommunicatorController::class, 'index'])}}">
+					<i class="fa fa-envelope"></i>
+					<span class="title">
+						@lang('superadmin::lang.communicator')
+					</span>
+			  	</a>
+			</li>
+
+			<li class="{{ $request->segment(2) == 'support-tickets' ? 'active active-sub' : '' }}">
+				<a href="{{ route('superadmin.support-tickets') }}">
+					<i class="fa fa-life-ring"></i>
+					<span class="title">
+						@lang('support_tickets.title')
+					</span>
+			  	</a>
+			</li>
+
 			<li class="{{ $request->segment(2) == 'business' ? 'active active-sub' : '' }}">
 				<a href="{{action([\Modules\Superadmin\Http\Controllers\BusinessController::class, 'index'])}}">
 					<i class="fa fa-bank"></i>
@@ -51,20 +69,38 @@
 			  	</a>
 			</li> --}}
 
+			<li class="{{ $request->segment(2) == 'locked-users' ? 'active active-sub' : '' }}">
+				<a href="{{ route('superadmin.locked-users') }}">
+					<i class="fa fa-lock"></i>
+					<span class="title">
+						@lang('login_security.locked_users')
+					</span>
+			  	</a>
+			</li>
+
+			<li class="{{ $request->segment(2) == 'sessions' ? 'active active-sub' : '' }}">
+				<a href="{{ route('superadmin.sessions') }}">
+					<i class="fa fa-desktop"></i>
+					<span class="title">
+						@lang('session_mgmt.title')
+					</span>
+			  	</a>
+			</li>
+
+			<li class="{{ $request->segment(2) == 'zatca-log' ? 'active active-sub' : '' }}">
+				<a href="{{ route('superadmin.zatca-log') }}">
+					<i class="fa fa-file-text-o"></i>
+					<span class="title">
+						@lang('session_mgmt.zatca_log')
+					</span>
+			  	</a>
+			</li>
+
 			<li class="{{ $request->segment(2) == 'settings' ? 'active active-sub' : '' }}">
 				<a href="{{action([\Modules\Superadmin\Http\Controllers\SuperadminSettingsController::class, 'edit'])}}">
 					<i class="fa fa-cogs"></i>
 					<span class="title">
 						@lang('superadmin::lang.super_admin_settings')
-					</span>
-			  	</a>
-			</li>
-
-			<li class="{{ $request->segment(2) == 'communicator' ? 'active active-sub' : '' }}">
-				<a href="{{action([\Modules\Superadmin\Http\Controllers\CommunicatorController::class, 'index'])}}">
-					<i class="fa fa-envelope"></i>
-					<span class="title">
-						@lang('superadmin::lang.communicator')
 					</span>
 			  	</a>
 			</li>

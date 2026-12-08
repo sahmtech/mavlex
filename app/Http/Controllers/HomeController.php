@@ -468,7 +468,11 @@ class HomeController extends Controller
         $notifications = auth()->user()->notifications()->orderBy('created_at', 'DESC')->paginate(10);
 
         if (request()->input('page') == 1) {
-            auth()->user()->unreadNotifications->markAsRead();
+            auth()->user()->unreadNotifications->each(function ($notification) {
+                if (empty($notification->data['show_popup'])) {
+                    $notification->markAsRead();
+                }
+            });
         }
         $notifications_data = $this->commonUtil->parseNotifications($notifications);
 
@@ -488,9 +492,9 @@ class HomeController extends Controller
         $notification_html = '';
         $modal_notifications = [];
         foreach ($unread_notifications as $unread_notification) {
-            if (isset($data['show_popup'])) {
+            $payload = $unread_notification->data;
+            if (! empty($payload['show_popup'])) {
                 $modal_notifications[] = $unread_notification;
-                $unread_notification->markAsRead();
             }
         }
         if (! empty($modal_notifications)) {
@@ -573,11 +577,14 @@ class HomeController extends Controller
 
     public function showNotification($id)
     {
-        $notification = DatabaseNotification::find($id);
+        $notification = auth()->user()->notifications()->where('id', $id)->firstOrFail();
 
         $data = $notification->data;
 
-        $notification->markAsRead();
+        if (empty($data['show_popup'])) {
+            \Modules\Superadmin\Entities\SuperadminCommunicatorRecipient::markViewed($data['log_id'] ?? null, auth()->id());
+            $notification->markAsRead();
+        }
 
         return view('home.notification_modal')->with([
             'notifications' => [$notification],

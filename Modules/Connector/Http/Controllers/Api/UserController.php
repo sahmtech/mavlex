@@ -385,6 +385,11 @@ class UserController extends ApiController
                 'msg' => __('user.user_added'),
                 'user' => $user,
             ];
+        } catch (\App\Exceptions\DisposableEmailException $e) {
+            $output = [
+                'success' => 0,
+                'msg' => $e->getMessage(),
+            ];
         } catch (\Exception $e) {
             \Log::emergency('File:'.$e->getFile().'Line:'.$e->getLine().'Message:'.$e->getMessage());
 

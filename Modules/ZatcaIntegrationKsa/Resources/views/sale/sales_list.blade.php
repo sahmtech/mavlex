@@ -52,6 +52,7 @@
                         <tr>
                             <th>@lang('messages.action')</th>
                             <th>@lang('zatcaintegrationksa::lang.zatca_status')</th>
+                            <th>@lang('zatcaintegrationksa::lang.synced_at')</th>
                             <th>@lang('messages.date')</th>
                             <th>@lang('sale.invoice_no')</th>
                             <th>@lang('sale.customer_name')</th>
@@ -83,7 +84,7 @@
                     <tbody></tbody>
                     <tfoot>
                         <tr class="bg-gray font-17 footer-total text-center">
-                            <td colspan="5"><strong>@lang('sale.total'):</strong></td>
+                            <td colspan="6"><strong>@lang('sale.total'):</strong></td>
                             <td class="footer_payment_status_count"></td>
                             <td class="payment_method_count"></td>
                             <td class="footer_sale_total"></td>
@@ -138,7 +139,7 @@
                 serverSide: true,
                 fixedHeader: false,
                 aaSorting: [
-                    [2, 'desc']
+                    [3, 'desc']
                 ],
                 "ajax": {
                     "url": "/sells",
@@ -174,6 +175,11 @@
                         name: 'zatca_status'
                     },
                     {
+                        data: 'zatca_synced_at',
+                        name: 'zatca_synced_at',
+                        searchable: false
+                    },
+                    {
                         data: 'transaction_date',
                         name: 'transaction_date'
                     },
@@ -188,7 +194,8 @@
                     },
                     {
                         data: 'mobile',
-                        name: 'contacts.mobile'
+                        name: 'contacts.mobile',
+                        visible: false
                     },
                     {
                         data: 'business_location',
@@ -201,7 +208,8 @@
                     {
                         data: 'payment_methods',
                         orderable: false,
-                        "searchable": false
+                        "searchable": false,
+                        visible: false
                     },
                     {
                         data: 'final_total',
@@ -223,12 +231,14 @@
                     },
                     {
                         data: 'shipping_status',
-                        name: 'shipping_status'
+                        name: 'shipping_status',
+                        visible: false
                     },
                     {
                         data: 'total_items',
                         name: 'total_items',
-                        "searchable": false
+                        "searchable": false,
+                        visible: false
                     },
                     {
                         data: 'types_of_service_name',
@@ -278,15 +288,18 @@
                     },
                     {
                         data: 'additional_notes',
-                        name: 'additional_notes'
+                        name: 'additional_notes',
+                        visible: false
                     },
                     {
                         data: 'staff_note',
-                        name: 'staff_note'
+                        name: 'staff_note',
+                        visible: false
                     },
                     {
                         data: 'shipping_details',
-                        name: 'shipping_details'
+                        name: 'shipping_details',
+                        visible: false
                     },
                     {
                         data: 'table_name',

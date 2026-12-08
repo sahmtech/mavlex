@@ -54,10 +54,10 @@
                                     </td>
                                 </tr>
                                 @foreach ($accounts as $account)
-                                    @if (str_starts_with($account->gl_code, '3'))
+                                    @if ($account->section == 'revenue')
                                         <tr>
                                             <td>{{ $account->name }}</td>
-                                            <td>@format_currency(abs($account->credit_balance - $account->debit_balance))</td>
+                                            <td>@format_currency($account->credit_balance - $account->debit_balance)</td>
                                         </tr>
                                     @endif
                                 @endforeach
@@ -73,10 +73,10 @@
                                     </td>
                                 </tr>
                                 @foreach ($accounts as $account)
-                                    @if (str_starts_with($account->gl_code, '51'))
+                                    @if ($account->section == 'cogs')
                                         <tr>
                                             <td>{{ $account->name }}</td>
-                                            <td>@format_currency(abs($account->debit_balance - $account->credit_balance))</td>
+                                            <td>@format_currency($account->debit_balance - $account->credit_balance)</td>
                                         </tr>
                                     @endif
                                 @endforeach
@@ -98,10 +98,10 @@
                                     </td>
                                 </tr>
                                 @foreach ($accounts as $account)
-                                    @if (str_starts_with($account->gl_code, '21'))
+                                    @if ($account->section == 'operating_expense')
                                         <tr>
                                             <td>{{ $account->name }}</td>
-                                            <td>@format_currency(abs($account->debit_balance - $account->credit_balance))</td>
+                                            <td>@format_currency($account->debit_balance - $account->credit_balance)</td>
                                         </tr>
                                     @endif
                                 @endforeach
@@ -123,10 +123,10 @@
                                     </td>
                                 </tr>
                                 @foreach ($accounts as $account)
-                                    @if (str_starts_with($account->gl_code, '22'))
+                                    @if ($account->section == 'other_income')
                                         <tr>
                                             <td>{{ $account->name }}</td>
-                                            <td>@format_currency(abs($account->credit_balance - $account->debit_balance))</td>
+                                            <td>@format_currency($account->credit_balance - $account->debit_balance)</td>
                                         </tr>
                                     @endif
                                 @endforeach
@@ -141,10 +141,10 @@
                                     </td>
                                 </tr>
                                 @foreach ($accounts as $account)
-                                    @if (str_starts_with($account->gl_code, '23'))
+                                    @if ($account->section == 'other_expense')
                                         <tr>
                                             <td>{{ $account->name }}</td>
-                                            <td>@format_currency(abs($account->debit_balance - $account->credit_balance))</td>
+                                            <td>@format_currency($account->debit_balance - $account->credit_balance)</td>
                                         </tr>
                                     @endif
                                 @endforeach

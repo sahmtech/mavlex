@@ -30,7 +30,12 @@ class SuperadminCommunicator extends Notification
      */
     public function via($notifiable)
     {
-        return ['mail', 'database'];
+        $channel = $this->input['channel'] ?? 'database';
+        if ($channel === 'email') {
+            return ['mail'];
+        }
+
+        return ['database'];
     }
 
     /**
@@ -60,7 +65,8 @@ class SuperadminCommunicator extends Notification
         return [
             'msg' => $this->input['message'],
             'subject' => $this->input['subject'],
-            'show_popup' => true,
+            'show_popup' => ($this->input['channel'] ?? '') === 'popup',
+            'log_id' => $this->input['log_id'] ?? null,
         ];
     }
 }

@@ -116,7 +116,46 @@ class DataController extends Controller
             Menu::modify(
                 'admin-sidebar-menu',
                 function ($menu) {
-                    $menu->url(action([\Modules\Superadmin\Http\Controllers\SuperadminController::class, 'index']), __('superadmin::lang.superadmin'), ['icon' => '<svg aria-hidden="true" class="tw-size-5 tw-shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                    $menu->dropdown(
+                        __('superadmin::lang.superadmin'),
+                        function ($sub) {
+                            $sub->url(
+                                action([\Modules\Superadmin\Http\Controllers\SuperadminController::class, 'index']),
+                                __('superadmin::lang.superadmin'),
+                                ['icon' => '', 'active' => request()->segment(1) == 'superadmin' && request()->segment(2) == null]
+                            );
+                            $sub->url(
+                                route('superadmin.support-tickets'),
+                                __('support_tickets.title'),
+                                ['icon' => '', 'active' => request()->segment(2) == 'support-tickets']
+                            );
+                            $sub->url(
+                                action([\Modules\Superadmin\Http\Controllers\CommunicatorController::class, 'index']),
+                                __('superadmin::lang.communicator'),
+                                ['icon' => '', 'active' => request()->segment(2) == 'communicator']
+                            );
+                            $sub->url(
+                                route('superadmin.locked-users'),
+                                __('login_security.locked_users'),
+                                ['icon' => '', 'active' => request()->segment(2) == 'locked-users']
+                            );
+                            $sub->url(
+                                route('superadmin.sessions'),
+                                __('session_mgmt.title'),
+                                ['icon' => '', 'active' => request()->segment(2) == 'sessions']
+                            );
+                            $sub->url(
+                                route('superadmin.zatca-log'),
+                                __('session_mgmt.zatca_log'),
+                                ['icon' => '', 'active' => request()->segment(2) == 'zatca-log']
+                            );
+                            $sub->url(
+                                action([\Modules\Superadmin\Http\Controllers\SuperadminSettingsController::class, 'edit']),
+                                __('superadmin::lang.super_admin_settings'),
+                                ['icon' => '', 'active' => request()->segment(2) == 'settings']
+                            );
+                        },
+                        ['icon' => '<svg aria-hidden="true" class="tw-size-5 tw-shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
                     <path stroke="none" d="M0 0h24v24H0z" fill="none"></path>
                     <path d="M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0"></path>
                     <path d="M6 21v-2a4 4 0 0 1 4 -4h2.5"></path>
@@ -127,7 +166,8 @@ class DataController extends Controller
                     <path d="M17.27 20l-1.3 .75"></path>
                     <path d="M15.97 17.25l1.3 .75"></path>
                     <path d="M20.733 20l1.3 .75"></path>
-                  </svg>', 'style' => config('app.env') == 'demo' ? 'background-color: #12DDDC;color:white' : '', 'active' => request()->segment(1) == 'superadmin'])->order(1);
+                  </svg>', 'style' => config('app.env') == 'demo' ? 'background-color: #12DDDC;color:white' : '', 'active' => request()->segment(1) == 'superadmin']
+                    )->order(1);
                 }
             );
         }

@@ -227,7 +227,7 @@
                 <span class="input-group-addon">
                     <i class="fa fa-calculator"></i>
                 </span>
-                {!! Form::select('accounting_method', $accounting_methods, null, ['class' => 'form-control select2_register', 'required', 'style' => 'width:100%;']); !!}
+                {!! Form::select('accounting_method', $accounting_methods, 'avco', ['class' => 'form-control select2_register', 'required', 'style' => 'width:100%;']); !!}
             </div>
         </div>
     </div>
@@ -339,7 +339,11 @@
         </div>
     @endif
 
-    @if(config('constants.enable_recaptcha') && !empty($is_register))
+    @if(!empty($is_register))
+        @include('layouts.partials.turnstile_widget', ['turnstileId' => 'turnstile-container'])
+    @endif
+
+    @if(config('constants.enable_recaptcha') && !empty($is_register) && !app(\App\Utils\TurnstileUtil::class)->isActive())
         <div class="col-md-6">
             <div class="form-group">
                 <div id="recaptcha-container"></div>
@@ -351,7 +355,7 @@
     @endif
 <div class="clearfix"></div>
 </fieldset>
-@if(config('constants.enable_recaptcha') && !empty($is_register))
+@if(config('constants.enable_recaptcha') && !empty($is_register) && !app(\App\Utils\TurnstileUtil::class)->isActive())
     <script>
         window.RECAPTCHA_SITE_KEY = "{{ config('constants.google_recaptcha_key') }}";
     </script>

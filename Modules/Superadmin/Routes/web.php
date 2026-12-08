@@ -33,6 +33,27 @@ Route::middleware('web', 'auth', 'language', 'AdminSidebarMenu', 'superadmin')->
     
     Route::get('/settings', [Modules\Superadmin\Http\Controllers\SuperadminSettingsController::class, 'edit']);
     Route::put('/settings', [Modules\Superadmin\Http\Controllers\SuperadminSettingsController::class, 'update']);
+    Route::get('/support-tickets', [Modules\Superadmin\Http\Controllers\SupportTicketController::class, 'index'])->name('superadmin.support-tickets');
+    Route::get('/support-tickets/create', [Modules\Superadmin\Http\Controllers\SupportTicketController::class, 'create'])->name('superadmin.support-tickets.create');
+    Route::post('/support-tickets', [Modules\Superadmin\Http\Controllers\SupportTicketController::class, 'store'])->name('superadmin.support-tickets.store');
+    Route::get('/support-tickets/departments', [Modules\Superadmin\Http\Controllers\SupportTicketController::class, 'departments'])->name('superadmin.support-tickets.departments');
+    Route::post('/support-tickets/departments', [Modules\Superadmin\Http\Controllers\SupportTicketController::class, 'storeDepartment'])->name('superadmin.support-tickets.departments.store');
+    Route::post('/support-tickets/departments/{id}', [Modules\Superadmin\Http\Controllers\SupportTicketController::class, 'updateDepartment'])->name('superadmin.support-tickets.departments.update');
+    Route::post('/support-tickets/departments/{id}/delete', [Modules\Superadmin\Http\Controllers\SupportTicketController::class, 'destroyDepartment'])->name('superadmin.support-tickets.departments.destroy');
+    Route::get('/support-tickets/assign', [Modules\Superadmin\Http\Controllers\SupportTicketController::class, 'assign'])->name('superadmin.support-tickets.assign');
+    Route::post('/support-tickets/assign', [Modules\Superadmin\Http\Controllers\SupportTicketController::class, 'saveAssign'])->name('superadmin.support-tickets.assign.save');
+    Route::get('/support-tickets/attachments/{id}', [Modules\Superadmin\Http\Controllers\SupportTicketController::class, 'download'])->name('superadmin.support-tickets.attachment');
+    Route::get('/support-tickets/{id}', [Modules\Superadmin\Http\Controllers\SupportTicketController::class, 'show'])->name('superadmin.support-tickets.show');
+    Route::post('/support-tickets/{id}/reply', [Modules\Superadmin\Http\Controllers\SupportTicketController::class, 'reply'])->name('superadmin.support-tickets.reply');
+    Route::post('/support-tickets/{id}/status', [Modules\Superadmin\Http\Controllers\SupportTicketController::class, 'updateStatus'])->name('superadmin.support-tickets.status');
+    Route::post('/support-tickets/{id}/department', [Modules\Superadmin\Http\Controllers\SupportTicketController::class, 'updateTicketDepartment'])->name('superadmin.support-tickets.department');
+    Route::get('/zatca-log', [Modules\Superadmin\Http\Controllers\ZatcaSyncLogController::class, 'index'])->name('superadmin.zatca-log');
+    Route::get('/sessions', [Modules\Superadmin\Http\Controllers\SessionManagementController::class, 'index'])->name('superadmin.sessions');
+    Route::get('/sessions/stats', [Modules\Superadmin\Http\Controllers\SessionManagementController::class, 'stats'])->name('superadmin.sessions.stats');
+    Route::post('/sessions/act', [Modules\Superadmin\Http\Controllers\SessionManagementController::class, 'act'])->name('superadmin.sessions.act');
+    Route::get('/locked-users', [Modules\Superadmin\Http\Controllers\LoginSecurityController::class, 'index'])->name('superadmin.locked-users');
+    Route::post('/locked-users/{id}/unlock', [Modules\Superadmin\Http\Controllers\LoginSecurityController::class, 'unlock'])->name('superadmin.locked-users.unlock');
+    Route::post('/login-security/sync-disposable-emails', [Modules\Superadmin\Http\Controllers\LoginSecurityController::class, 'syncDisposableEmails'])->name('superadmin.login-security.sync');
     Route::get('/edit-subscription/{id}', [Modules\Superadmin\Http\Controllers\SuperadminSubscriptionsController::class, 'editSubscription']);
     Route::post('/update-subscription', [Modules\Superadmin\Http\Controllers\SuperadminSubscriptionsController::class, 'updateSubscription']);
     Route::resource('/superadmin-subscription', 'Modules\Superadmin\Http\Controllers\SuperadminSubscriptionsController');
@@ -40,6 +61,7 @@ Route::middleware('web', 'auth', 'language', 'AdminSidebarMenu', 'superadmin')->
     Route::get('/communicator', [Modules\Superadmin\Http\Controllers\CommunicatorController::class, 'index']);
     Route::post('/communicator/send', [Modules\Superadmin\Http\Controllers\CommunicatorController::class, 'send']);
     Route::get('/communicator/get-history', [Modules\Superadmin\Http\Controllers\CommunicatorController::class, 'getHistory']);
+    Route::get('/communicator/{id}/viewers', [Modules\Superadmin\Http\Controllers\CommunicatorController::class, 'viewers']);
 
     Route::resource('/frontend-pages', 'Modules\Superadmin\Http\Controllers\PageController');
 });

@@ -1,6 +1,34 @@
 var recaptchaRendered = false;
 
+window.renderTurnstileWidget = function (selector) {
+    if (!window.TURNSTILE_SITE_KEY || typeof turnstile === 'undefined' || !window.jQuery) {
+        return false;
+    }
+
+    var $el = $(selector);
+    if (!$el.length || $el.data('rendered')) {
+        return false;
+    }
+
+    turnstile.render($el[0], {
+        sitekey: window.TURNSTILE_SITE_KEY,
+        theme: 'dark',
+        language: window.TURNSTILE_LANG || 'auto',
+        size: 'flexible',
+    });
+    $el.data('rendered', 1);
+
+    return true;
+};
+
 $(document).ready(function() {
+    if (window.turnstileLoaded && window.onTurnstileLoad) {
+        window.onTurnstileLoad();
+    }
+    if (window.renderTurnstileWidget) {
+        window.renderTurnstileWidget('#turnstile-login');
+    }
+
     $('[data-toggle="tooltip"]').tooltip();
 
     // registration form steps start
@@ -30,6 +58,9 @@ $(document).ready(function() {
                 return form.valid();
             },
             onStepChanged: function(event, currentIndex, priorIndex) {
+                if (currentIndex === 2 && window.renderTurnstileWidget) {
+                    window.renderTurnstileWidget('#turnstile-container');
+                }
                 // Render reCAPTCHA on last step
                 if (currentIndex === 2 && !recaptchaRendered) { // change 2 to your last step index
                     if (typeof grecaptcha !== 'undefined') {

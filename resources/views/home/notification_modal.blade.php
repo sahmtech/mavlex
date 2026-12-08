@@ -1,7 +1,15 @@
+@php
+  $popupIds = collect($notifications)->filter(function ($notification) {
+      return ! empty($notification->data['show_popup']);
+  })->pluck('id')->values();
+  $requiresAck = $popupIds->isNotEmpty();
+@endphp
 <div class="modal-dialog" role="document">
   <div class="modal-content">
     <div class="modal-header">
-      <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+      @if (! $requiresAck)
+        <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
+      @endif
       <h4 class="modal-title">@lang('lang_v1.system_notification')</h4>
     </div>
     <div class="modal-body">
@@ -21,7 +29,11 @@
       @endforeach
     </div>
     <div class="modal-footer">
-      <button type="button" class="tw-dw-btn tw-dw-btn-neutral tw-text-white" data-dismiss="modal">@lang( 'messages.close' )</button>
+      @if ($requiresAck)
+        <button type="button" class="tw-dw-btn tw-dw-btn-primary tw-text-white" id="acknowledge-popup" data-ids="{{ $popupIds->implode(',') }}">@lang('superadmin::lang.acknowledged')</button>
+      @else
+        <button type="button" class="tw-dw-btn tw-dw-btn-neutral tw-text-white" data-dismiss="modal">@lang( 'messages.close' )</button>
+      @endif
     </div>
   </div><!-- /.modal-content -->
 </div><!-- /.modal-dialog -->

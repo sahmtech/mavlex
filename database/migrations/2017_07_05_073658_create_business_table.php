@@ -29,7 +29,7 @@ return new class extends Migration
             $table->foreign('owner_id')->references('id')->on('users')->onDelete('cascade');
             $table->string('time_zone')->default('Asia/Kolkata');
             $table->tinyInteger('fy_start_month')->default(1);
-            $table->enum('accounting_method', ['fifo', 'lifo', 'avco'])->default('fifo');
+            $table->enum('accounting_method', ['fifo', 'lifo', 'avco'])->default('avco');
             $table->decimal('default_sales_discount', 5, 2)->nullable();
             $table->enum('sell_price_tax', ['includes', 'excludes'])->default('includes');
             $table->foreign('currency_id')->references('id')->on('currencies');

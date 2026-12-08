@@ -44,10 +44,11 @@ class AccountingAccountType extends Model
     {
         $accounting_primary_type = [
             'asset' => ['label' => __('accounting::lang.asset'), 'GLC' => 1],
-            'expenses' => ['label' => __('accounting::lang.expenses'), 'GLC' => 2],
-            'income' => ['label' => __('accounting::lang.income'), 'GLC' => 3],
-            'liability' => ['label' => __('accounting::lang.liability'), 'GLC' => 4],
-            'cost_goods_sold' => ['label' => __('accounting::lang.cost_goods_sold'), 'GLC' => 5],
+            'liability' => ['label' => __('accounting::lang.liability'), 'GLC' => 2],
+            'equity' => ['label' => __('accounting::lang.equity'), 'GLC' => 3],
+            'income' => ['label' => __('accounting::lang.income'), 'GLC' => 4],
+            'expenses' => ['label' => __('accounting::lang.expenses'), 'GLC' => 5],
+            'cost_goods_sold' => ['label' => __('accounting::lang.cost_goods_sold'), 'GLC' => 51],
         ];
 
         return $accounting_primary_type;

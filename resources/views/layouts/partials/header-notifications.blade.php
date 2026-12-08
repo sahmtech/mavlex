@@ -19,7 +19,7 @@
         </svg>
         <span class="label label-warning notifications_count">@if (!empty($total_unread)){{$total_unread}}@endif</span>
     </a>
-    <ul class="dropdown-menu !tw-p-2 !tw-w-80 tw-absolute !tw-right-0 !tw-z-10 !tw-mt-2 !tw-origin-top-right !tw-bg-white !tw-rounded-lg !tw-shadow-lg !tw-ring-1 !tw-ring-gray-200 !focus:tw-outline-none" style="left: auto !important ; height:90vh; overflow-y: scroll;">
+    <ul class="dropdown-menu notifications-dropdown !tw-p-2 !tw-w-80 tw-absolute !tw-z-50 !tw-mt-2 !tw-bg-white !tw-rounded-lg !tw-shadow-lg !tw-ring-1 !tw-ring-gray-200" style="max-width: calc(100vw - 1rem); max-height: 70vh; overflow-y: auto; {{ in_array(app()->getLocale(), config('constants.langs_rtl')) ? 'left: 0 !important; right: auto !important;' : 'right: 0 !important; left: auto !important;' }}">
         <!-- <li class="header">You have 10 unread notifications</li> -->
         <li>
             <!-- inner menu: contains the actual data -->

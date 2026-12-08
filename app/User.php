@@ -32,7 +32,14 @@ class User extends Authenticatable
      * @var array
      */
     protected $hidden = [
-        'password', 'remember_token',
+        'password', 'remember_token', 'two_factor_secret', 'two_factor_recovery_codes',
+    ];
+
+    protected $casts = [
+        'two_factor_confirmed_at' => 'datetime',
+        'two_factor_disabled_until' => 'datetime',
+        'login_locked_until' => 'datetime',
+        'email_verified_at' => 'datetime',
     ];
 
     // change api guard to web

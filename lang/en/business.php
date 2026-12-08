@@ -76,6 +76,7 @@ return [
     'accounting_method' => 'Stock Accounting Method',
     'fifo' => 'FIFO (First In First Out)',
     'lifo' => 'LIFO (Last In First Out)',
+    'avco' => 'AVG (Average Cost)',
     'business_locations' => 'Business Locations',
     'business_location' => 'Business Location',
     'manage_your_business_locations' => 'Manage your business locations',

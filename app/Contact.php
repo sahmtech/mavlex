@@ -236,6 +236,21 @@ class Contact extends Authenticatable
     }
 
     /**
+     * Customers and suppliers for the statement report.
+     */
+    public static function customersSuppliersDropdown($business_id, $prepend_none = false, $append_id = true)
+    {
+        $contacts = self::customersDropdown($business_id, false, $append_id)
+            ->union(self::suppliersDropdown($business_id, false, $append_id));
+
+        if ($prepend_none) {
+            $contacts = $contacts->prepend(__('lang_v1.none'), '');
+        }
+
+        return $contacts;
+    }
+
+    /**
      * Return list of contact type.
      *
      * @param $prepend_all = false (boolean)

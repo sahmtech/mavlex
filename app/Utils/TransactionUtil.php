@@ -3583,6 +3583,157 @@ class TransactionUtil extends Util
     }
 
     /**
+     * Average unit cost of the quantity still in stock.
+     * Average = total cost of goods in stock / total units in stock.
+     *
+     * @return array|null
+     */
+    public function getAveragePurchaseUnitCost($business_id, $variation_id, $location_id)
+    {
+        $used_qty = $this->get_pl_quantity_sum_string('PL');
+        $remaining = "(PL.quantity - ($used_qty))";
+
+        $row = Transaction::join('purchase_lines as PL', 'transactions.id', '=', 'PL.transaction_id')
+            ->where('transactions.business_id', $business_id)
+            ->where('transactions.location_id', $location_id)
+            ->whereIn('transactions.type', ['purchase', 'purchase_transfer', 'opening_stock', 'production_purchase'])
+            ->where('transactions.status', 'received')
+            ->where('PL.variation_id', $variation_id)
+            ->whereRaw("$remaining > 0")
+            ->select(
+                DB::raw("SUM($remaining) as total_qty"),
+                DB::raw("SUM($remaining * PL.purchase_price) as total_cost"),
+                DB::raw("SUM($remaining * PL.purchase_price_inc_tax) as total_cost_inc_tax")
+            )
+            ->first();
+
+        $quantity = round((float) ($row->total_qty ?? 0), 4);
+        if ($quantity <= 0) {
+            return null;
+        }
+
+        return [
+            'quantity' => $quantity,
+            'purchase_price' => ((float) $row->total_cost) / $quantity,
+            'purchase_price_inc_tax' => ((float) $row->total_cost_inc_tax) / $quantity,
+        ];
+    }
+
+    /**
+     * Split a quantity across purchase lines.
+     * FIFO and LIFO walk the lines in the order already applied to $rows.
+     * Average cost (avco) splits the quantity in proportion to the quantity
+     * still available, which makes the cost equal to quantity × average unit cost.
+     *
+     * @param  iterable  $rows rows with quantity_available
+     * @return array{allocations: array<int, array{row: object, quantity: float}>, remaining: float}
+     */
+    public function allocateStockQuantities($rows, $quantity, $accounting_method = 'avco')
+    {
+        $quantity = round((float) $quantity, 4);
+        $available_rows = [];
+        foreach ($rows as $row) {
+            $available = round((float) $row->quantity_available, 4);
+            if ($available > 0) {
+                $available_rows[] = $row;
+            }
+        }
+
+        if ($quantity <= 0 || empty($available_rows)) {
+            return ['allocations' => [], 'remaining' => max($quantity, 0)];
+        }
+
+        if ($accounting_method === 'avco' && count($available_rows) > 1) {
+            return $this->allocateAverageQuantities($available_rows, $quantity);
+        }
+
+        $allocations = [];
+        $remaining = $quantity;
+        foreach ($available_rows as $row) {
+            if ($remaining <= 0) {
+                break;
+            }
+            $available = round((float) $row->quantity_available, 4);
+            $allocated = round(min($remaining, $available), 4);
+            $remaining = round($remaining - $allocated, 4);
+            if ($allocated > 0) {
+                $allocations[] = ['row' => $row, 'quantity' => $allocated];
+            }
+        }
+
+        return ['allocations' => $allocations, 'remaining' => max($remaining, 0)];
+    }
+
+    /**
+     * @param  array<int, object>  $rows
+     * @return array{allocations: array<int, array{row: object, quantity: float}>, remaining: float}
+     */
+    private function allocateAverageQuantities(array $rows, float $quantity)
+    {
+        $scale = 10000;
+        $total_units = 0;
+        $available_units = [];
+        foreach ($rows as $index => $row) {
+            $units = (int) round(((float) $row->quantity_available) * $scale);
+            $available_units[$index] = $units;
+            $total_units += $units;
+        }
+
+        if ($total_units <= 0) {
+            return ['allocations' => [], 'remaining' => $quantity];
+        }
+
+        $units_to_allocate = min((int) round($quantity * $scale), $total_units);
+        $shares = [];
+        $assigned = 0;
+        foreach ($available_units as $index => $row_units) {
+            $share = intdiv($units_to_allocate * $row_units, $total_units);
+            $shares[$index] = [
+                'units' => $share,
+                'fraction' => ($units_to_allocate * $row_units) % $total_units,
+            ];
+            $assigned += $share;
+        }
+
+        $leftover = $units_to_allocate - $assigned;
+        if ($leftover > 0) {
+            $order = array_keys($shares);
+            usort($order, function ($a, $b) use ($shares) {
+                return $shares[$b]['fraction'] <=> $shares[$a]['fraction'];
+            });
+            foreach ($order as $index) {
+                if ($leftover <= 0) {
+                    break;
+                }
+                $room = $available_units[$index] - $shares[$index]['units'];
+                if ($room <= 0) {
+                    continue;
+                }
+                $add = min($room, $leftover);
+                $shares[$index]['units'] += $add;
+                $leftover -= $add;
+            }
+        }
+
+        $allocations = [];
+        $allocated_units = 0;
+        foreach ($rows as $index => $row) {
+            if (empty($shares[$index]['units'])) {
+                continue;
+            }
+            $allocated_units += $shares[$index]['units'];
+            $allocations[] = [
+                'row' => $row,
+                'quantity' => round($shares[$index]['units'] / $scale, 4),
+            ];
+        }
+
+        $remaining = round($quantity - ($allocated_units / $scale), 4);
+
+        return ['allocations' => $allocations, 'remaining' => max($remaining, 0)];
+    }
+
+    /**
      * Add a mapping between purchase & sell lines.
      * NOTE: Don't use request variable here, request variable don't exist while adding
      * dummybusiness via command line
@@ -3661,8 +3812,10 @@ class TransactionUtil extends Util
                 $query->where('PL.id', $purchase_line_id);
             }
 
-            //Sort according to LIFO or FIFO
-            if ($business['accounting_method'] == 'lifo') {
+            // FIFO takes the oldest receipt, LIFO the newest. Average cost
+            // does not follow a date order; the quantity is split below.
+            $accounting_method = $business['accounting_method'] ?? 'avco';
+            if ($accounting_method == 'lifo') {
                 $query = $query->orderBy('transaction_date', 'desc');
             } else {
                 $query = $query->orderBy('transaction_date', 'asc');
@@ -3679,20 +3832,14 @@ class TransactionUtil extends Util
             )->get();
 
             $purchase_sell_map = [];
+            $purchase_adjustment_map = [];
 
-            //Iterate over the rows, assign the purchase line to sell lines.
-            $qty_selling = $line->quantity;
-            foreach ($rows as $k => $row) {
-                $qty_allocated = 0;
+            $allocation = $this->allocateStockQuantities($rows, $line->quantity, $accounting_method);
+            $qty_selling = $allocation['remaining'];
 
-                //Check if qty_available is more or equal
-                if ($qty_selling <= $row->quantity_available) {
-                    $qty_allocated = $qty_selling;
-                    $qty_selling = 0;
-                } else {
-                    $qty_selling = $qty_selling - $row->quantity_available;
-                    $qty_allocated = $row->quantity_available;
-                }
+            foreach ($allocation['allocations'] as $allocated) {
+                $row = $allocated['row'];
+                $qty_allocated = $allocated['quantity'];
 
                 //Check for sell mapping or stock adjsutment mapping
                 if ($mapping_type == 'stock_adjustment') {
@@ -3740,10 +3887,6 @@ class TransactionUtil extends Util
                         PurchaseLine::where('id', $row->purchase_lines_id)
                             ->update(['mfg_quantity_used' => $row->mfg_quantity_used + $qty_allocated]);
                     }
-                }
-
-                if ($qty_selling == 0) {
-                    break;
                 }
             }
 
@@ -3939,6 +4082,12 @@ class TransactionUtil extends Util
             ->orderBy('id', 'desc')
             ->get();
 
+        if ($this->accountingMethodForSellLine($sell_line_id) === 'avco' && $sell_purchase_line->count() > 1) {
+            $this->decrementMappingsProportionally($sell_purchase_line, $decrement_qty, 'quantity_sold');
+
+            return;
+        }
+
         foreach ($sell_purchase_line as $row) {
             if ($row->quantity > $decrement_qty) {
                 PurchaseLine::where('id', $row->purchase_line_id)
@@ -3957,6 +4106,104 @@ class TransactionUtil extends Util
             if ($decrement_qty <= 0) {
                 break;
             }
+        }
+    }
+
+    private function accountingMethodForSellLine($sell_line_id)
+    {
+        $business_id = TransactionSellLine::query()
+            ->join('transactions', 'transaction_sell_lines.transaction_id', '=', 'transactions.id')
+            ->where('transaction_sell_lines.id', $sell_line_id)
+            ->value('transactions.business_id');
+
+        if (empty($business_id)) {
+            return null;
+        }
+
+        return Business::where('id', $business_id)->value('accounting_method');
+    }
+
+    /**
+     * Reduce an existing sale or adjustment mapping in proportion to the
+     * quantity each purchase line contributed, so the remaining cost stays
+     * at the average that was used when the line was created.
+     */
+    private function decrementMappingsProportionally($mappings, $decrement_qty, $purchase_column)
+    {
+        $rows = [];
+        foreach ($mappings as $mapping) {
+            $qty = round((float) $mapping->quantity, 4);
+            if ($qty <= 0) {
+                continue;
+            }
+            $rows[] = (object) [
+                'quantity_available' => $qty,
+                'mapping' => $mapping,
+            ];
+        }
+
+        $result = $this->allocateStockQuantities($rows, $decrement_qty, 'avco');
+        foreach ($result['allocations'] as $allocation) {
+            $mapping = $allocation['row']->mapping;
+            $qty = $allocation['quantity'];
+            if (! empty($mapping->purchase_line_id)) {
+                PurchaseLine::where('id', $mapping->purchase_line_id)
+                    ->decrement($purchase_column, $qty);
+            }
+
+            $left = round((float) $mapping->quantity - $qty, 4);
+            if ($left <= 0) {
+                $mapping->delete();
+            } else {
+                $mapping->quantity = $left;
+                $mapping->save();
+            }
+        }
+    }
+
+    /**
+     * Return stock at the same average cost used on the original sale.
+     */
+    private function updateAverageCostReturnQuantities($sell_line, $qty_difference)
+    {
+        $mappings = TransactionSellLinesPurchaseLines::where('sell_line_id', $sell_line->id)->get();
+        $rows = [];
+
+        foreach ($mappings as $mapping) {
+            $available = $qty_difference > 0
+                ? round((float) $mapping->quantity - (float) $mapping->qty_returned, 4)
+                : round((float) $mapping->qty_returned, 4);
+            if ($available <= 0) {
+                continue;
+            }
+            $rows[] = (object) [
+                'quantity_available' => $available,
+                'mapping' => $mapping,
+            ];
+        }
+
+        $result = $this->allocateStockQuantities($rows, abs($qty_difference), 'avco');
+        foreach ($result['allocations'] as $allocation) {
+            $mapping = $allocation['row']->mapping;
+            $qty = $allocation['quantity'];
+            $purchase_line = ! empty($mapping->purchase_line_id)
+                ? PurchaseLine::find($mapping->purchase_line_id)
+                : null;
+
+            if ($qty_difference > 0) {
+                if (! empty($purchase_line)) {
+                    $purchase_line->quantity_sold -= $qty;
+                    $purchase_line->save();
+                }
+                $mapping->qty_returned = round((float) $mapping->qty_returned + $qty, 4);
+            } else {
+                if (! empty($purchase_line)) {
+                    $purchase_line->quantity_sold += $qty;
+                    $purchase_line->save();
+                }
+                $mapping->qty_returned = round((float) $mapping->qty_returned - $qty, 4);
+            }
+            $mapping->save();
         }
     }
 
@@ -4602,6 +4849,12 @@ class TransactionUtil extends Util
         $qty_difference = $new_quantity - $old_quantity;
 
         if ($qty_difference != 0) {
+            if ($this->accountingMethodForSellLine($sell_line->id) === 'avco') {
+                $this->updateAverageCostReturnQuantities($sell_line, $qty_difference);
+
+                return;
+            }
+
             $qty_left_to_update = $qty_difference;
             $sell_line_purchase_lines = TransactionSellLinesPurchaseLines::where('sell_line_id', $sell_line->id)->get();
 

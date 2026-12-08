@@ -16,4 +16,9 @@ class SuperadminCommunicatorLog extends Model
     protected $casts = [
         'business_ids' => 'array',
     ];
+
+    public function recipients()
+    {
+        return $this->hasMany(SuperadminCommunicatorRecipient::class, 'log_id');
+    }
 }

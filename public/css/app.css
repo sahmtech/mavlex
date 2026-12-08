@@ -1045,12 +1045,34 @@ table.table-text-center td, table.table-text-center th{
   appearance: none !important;
 }
 
+select,
+select option,
+select optgroup {
+  color-scheme: light !important;
+  background-color: #ffffff !important;
+  color: #1f2937 !important;
+}
+
+select option:hover,
+select option:focus,
+select option:checked,
+select option:active {
+  background-color: #dbe4ff !important;
+  color: #111827 !important;
+}
+
+.select2-container--default .select2-results__option--highlighted,
 .select2-container--default .select2-results__option--highlighted[aria-selected],
+.select2-container--default .select2-results__option--highlighted[aria-selected] *,
 .dropdown-menu > li > a:hover,
 .dropdown-menu > li > a:focus,
+.dropdown-menu > li > a:hover *,
+.dropdown-menu > .active > a,
+.dropdown-menu > .active > a:hover,
+.dropdown-menu > .active > a:focus,
 .ui-menu .ui-menu-item-wrapper.ui-state-active {
-  background-color: #e6e8ec !important;
-  color: #222222 !important;
+  background-color: #dbe4ff !important;
+  color: #111827 !important;
 }
 
 #add_sell_form #pos_table,

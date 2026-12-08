@@ -107,7 +107,7 @@ return [
 
     'currency_exchange_factor' => "1 Purchase Currency = ? Base Currency <br> <small class='text-muted'>You can enable/disabled 'Purchase in other currency' from business settings.</small>",
 
-    'accounting_method' => 'Accounting method',
+    'accounting_method' => 'How stock is valued on sales and adjustments: FIFO, LIFO, or average cost (AVG).',
 
     'transaction_edit_days' => 'Number of days from Transaction Date till which a transaction can be edited.',
     'stock_expiry_alert' => "List of stocks expiring in :days days <br> <small class='text-muted'>You can set the no. of days in Business Settings </small>",

@@ -37,6 +37,14 @@ class AccountingServiceProvider extends ServiceProvider
 
         $this->app['events']->listen(\App\Events\ExpenseCreatedOrModified::class, 
         \Modules\Accounting\Listeners\MapExpenseTransactions::class);
+
+        \App\Contact::created(function ($contact) {
+            \Modules\Accounting\Utils\AccountingUtil::createContactLedger($contact);
+        });
+
+        \App\Contact::updated(function ($contact) {
+            \Modules\Accounting\Utils\AccountingUtil::syncContactLedgerName($contact);
+        });
     }
 
     /**

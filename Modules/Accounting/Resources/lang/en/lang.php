@@ -341,6 +341,7 @@ return [
     'no_accounts' => 'No Accounts found',
     'add_default_accounts_help' => 'Would you like us to create default accounts? Default accounts can be edited/deleted after it is created',
     'add_default_accounts' => 'Create Default Accounts',
+    'parent_account_not_postable' => 'A parent account cannot be posted to. Choose a final sub-account.',
     'journal_entry' => 'Journal Entry',
     'debit' => 'Debit',
     'credit' => 'Credit',

@@ -10,6 +10,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\DB;
+use Modules\Accounting\Entities\AccountingAccount;
 use Modules\Accounting\Entities\AccountingAccountsTransaction;
 use Modules\Accounting\Entities\AccountingAccountsTransactionHistory;
 use Modules\Accounting\Entities\AccountingAccTransMapping;
@@ -187,6 +188,17 @@ class JournalEntryController extends Controller
             $account_ids = $request->get('account_id');
             $credits = $request->get('credit');
             $debits = $request->get('debit');
+
+            $postedAccountIds = array_filter((array) $account_ids);
+            if (AccountingAccount::whereIn('id', $postedAccountIds)->whereHas('child_accounts')->exists()) {
+                DB::rollBack();
+
+                return redirect()->back()->with('status', [
+                    'success' => 0,
+                    'msg' => __('accounting::lang.parent_account_not_postable'),
+                ]);
+            }
+
             $journal_date = $request->get('journal_date');
             $additional_notes = $request->get('additional_notes');
             $cost_centers =  $request->get('cost_center');

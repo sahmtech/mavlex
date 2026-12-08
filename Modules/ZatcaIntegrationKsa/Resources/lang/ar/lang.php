@@ -63,6 +63,7 @@ return [
     'note' => 'Note:',
     'portal_mode_instruction' => 'When using in live, select Portal mode as Core.',
     'zatca_status' => 'حالة الترحيل',
+    'synced_at' => 'تاريخ ووقت الترحيل',
     'on_boading_in_complete' => 'الربط غير مكتمل',
     'developer_and_simulation_portal' => 'بوابة التطوير والتجربة',
     'invoice_synced_developer_portal' => 'تم ترحيل الفواتير مع بوابة التطوير',
@@ -106,6 +107,8 @@ return [
     'failed_to_process_tax_subtotal' => 'Failed to process tax subtotal element: :error',
     'failed_to_sync_zatca_sale' => 'Failed to sync ZATCA sale during response: :error',
     'failed_to_process_sale' => 'Failed to process sale for ZATCA integration: :error',
+    'zatca_gateway_unavailable' => 'بوابة هيئة الزكاة غير متاحة مؤقتاً (رمز :status). الفاتورة لم تُرفض، أعد المزامنة بعد قليل.',
+    'zatca_gateway_unreachable' => 'تعذر الاتصال ببوابة هيئة الزكاة. الفاتورة لم تُرفض، أعد المزامنة بعد قليل.',
 
     'disable_description' => "Turn off Auto sync. You'll have to sync to ZATCA manually.",
     'instant_description' => 'Sync data instantly when invoices are created.',

@@ -544,9 +544,8 @@ class ReportController extends Controller
         $business_id = request()->session()->get('user.business_id');
 
         $contact = Contact::where('business_id', $business_id)
-            ->whereIn('type', ['customer', 'converted', 'draft', 'qualified', 'supplier'])
-            ->with(['transactions'])
-            ->findorFail($contact_id);
+            ->whereIn('type', ['customer', 'both', 'supplier', 'converted', 'draft', 'qualified'])
+            ->findOrFail($contact_id);
 
 
         if (!empty(request()->start_date) && !empty(request()->end_date)) {
@@ -666,7 +665,7 @@ class ReportController extends Controller
             )
             ->select([DB::raw($this->accountingUtil->balanceFormula())]);
 
-        $current_bal = $current_bal?->first()->balance;
+        $current_bal = optional($current_bal->first())->balance ?? 0;
 
 
         $total_debit_bal = Contact::join('transactions as t', 'contacts.id', '=', 't.contact_id')
@@ -682,7 +681,7 @@ class ReportController extends Controller
             ->where('contacts.id', $contact_id)
             ->select(DB::raw("SUM(IF((AAT.type = 'debit'), AAT.amount, 0)) as balance"))
             ->first();
-        $total_debit_bal = $total_debit_bal->balance;
+        $total_debit_bal = optional($total_debit_bal)->balance ?? 0;
 
         $total_credit_bal = Contact::join('transactions as t', 'contacts.id', '=', 't.contact_id')
             ->join('accounting_accounts_transactions as AAT', 't.id', '=', 'AAT.transaction_id')
@@ -698,7 +697,7 @@ class ReportController extends Controller
             ->select(DB::raw("SUM(IF((AAT.type = 'credit'), AAT.amount, 0)) as balance"))
             ->first();
 
-        $total_credit_bal = $total_credit_bal->balance;
+        $total_credit_bal = optional($total_credit_bal)->balance ?? 0;
 
 
 
@@ -726,10 +725,7 @@ class ReportController extends Controller
             'accounting_accounts.id'
         )
             ->where('business_id', $business_id)
-            ->where(function ($qu) {
-                $qu->where('accounting_accounts.account_primary_type', '!=', 'asset')
-                    ->where('accounting_accounts.account_primary_type', '!=', 'liability');
-            })
+            ->whereNotIn('accounting_accounts.account_primary_type', ['asset', 'liability', 'equity'])
             ->where(function ($query) use ($start_date, $end_date) {
                 $query->where(function ($query) use ($start_date, $end_date) {
                     $query->where('AAT.sub_type', '!=', 'opening_balance')
@@ -768,9 +764,13 @@ class ReportController extends Controller
                 'accounting_accounts.account_primary_type as acc_type'
             )
 
-            ->groupBy('accounting_accounts.name')
+            ->groupBy('accounting_accounts.id')
             ->orderBy('accounting_accounts.gl_code')
             ->get();
+
+        foreach ($accounts as $account) {
+            $account->section = $this->incomeStatementSection($account);
+        }
 
         $data = $this->getIcomeStatementData($accounts);
 
@@ -783,6 +783,30 @@ class ReportController extends Controller
             ));
     }
 
+    private function incomeStatementSection($account)
+    {
+        $type = $account->acc_type ?? null;
+        $gl = (string) $account->gl_code;
+
+        if ($type === 'income') {
+            return str_starts_with($gl, '43') ? 'other_income' : 'revenue';
+        }
+
+        if ($type === 'cost_goods_sold' || ($type === 'expenses' && str_starts_with($gl, '51'))) {
+            return 'cogs';
+        }
+
+        if ($type === 'expenses') {
+            if (str_starts_with($gl, '55') || str_starts_with($gl, '56') || str_starts_with($gl, '23')) {
+                return 'other_expense';
+            }
+
+            return 'operating_expense';
+        }
+
+        return null;
+    }
+
     public function getIcomeStatementData($accounts)
     {
         $total_debit = 0;
@@ -792,36 +816,24 @@ class ReportController extends Controller
         $revenue_net = 0;
         $total_other_income = 0;
         $total_other_expense = 0;
-        $total_balances = [];
 
         foreach ($accounts as $account) {
-            if (
-                str_starts_with($account->gl_code, '31') ||    // Revenues
-                str_starts_with($account->gl_code, '32') ||    // Other Revenues
-                str_starts_with($account->gl_code, '51') ||
-                str_starts_with($account->gl_code, '21') ||
-                str_starts_with($account->gl_code, '22') ||
-                str_starts_with($account->gl_code, '23')
-            ) {
-                $total_debit += $account->debit_balance;
-                $total_credit += $account->credit_balance;
+            $section = $account->section ?? $this->incomeStatementSection($account);
+            $debit = $account->debit_balance;
+            $credit = $account->credit_balance;
+            $total_debit += $debit;
+            $total_credit += $credit;
 
-                $debit_balance = $account->debit_opening_balance + $account->debit_balance;
-                $credit_balance = $account->credit_opening_balance + $account->credit_balance;
-
-                $balance = $credit_balance - $debit_balance;
-
-                $total_balances[$account->gl_code] = $balance;
-            }
-        }
-
-        foreach ($total_balances as $key => $total_balance) {
-            if (str_starts_with($key, '3') || str_starts_with($key, '32')) { // الإيرادات
-                $revenue_net += $total_balance;
-            } elseif (str_starts_with($key, '51')) { // المصروفات التشغيلية
-                $cost_of_revenue += abs($total_balance);
-            } elseif (str_starts_with($key, '22') || str_starts_with($key, '21') || str_starts_with($key, '23')) { // المصروفات الأخرى
-                $total_expense += abs($total_balance);
+            if ($section === 'revenue') {
+                $revenue_net += $credit - $debit;
+            } elseif ($section === 'cogs') {
+                $cost_of_revenue += $debit - $credit;
+            } elseif ($section === 'operating_expense') {
+                $total_expense += $debit - $credit;
+            } elseif ($section === 'other_income') {
+                $total_other_income += $credit - $debit;
+            } elseif ($section === 'other_expense') {
+                $total_other_expense += $debit - $credit;
             }
         }
 

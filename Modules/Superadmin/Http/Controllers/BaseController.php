@@ -30,22 +30,6 @@ class BaseController extends Controller
             $gateways['paypal'] = 'PayPal';
         }
 
-        //Check if Razorpay is configured or not
-        if ((env('RAZORPAY_KEY_ID') && env('RAZORPAY_KEY_SECRET'))) {
-            $gateways['razorpay'] = 'Razor Pay';
-        }
-
-        //Check if Pesapal is configured or not
-        if ((config('pesapal.consumer_key') && config('pesapal.consumer_secret'))) {
-            $gateways['pesapal'] = 'PesaPal';
-        }
-
-        //check if Paystack is configured or not
-        $system = System::getCurrency();
-        if (in_array($system->country, ['Nigeria', 'Ghana']) && (config('paystack.publicKey') && config('paystack.secretKey'))) {
-            $gateways['paystack'] = 'Paystack';
-        }
-
         //check if Flutterwave is configured or not
         if (env('FLUTTERWAVE_PUBLIC_KEY') && env('FLUTTERWAVE_SECRET_KEY') && env('FLUTTERWAVE_ENCRYPTION_KEY')) {
             $gateways['flutterwave'] = 'Flutterwave';

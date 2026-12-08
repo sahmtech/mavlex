@@ -13,6 +13,7 @@ use Spatie\Activitylog\Models\Activity;
 use Spatie\Permission\Models\Role;
 use Yajra\DataTables\Facades\DataTables;
 use App\Events\UserCreatedOrModified;
+use App\Exceptions\DisposableEmailException;
 
 class ManageUserController extends Controller
 {
@@ -143,6 +144,10 @@ class ManageUserController extends Controller
 
             $output = ['success' => 1,
                 'msg' => __('user.user_added'),
+            ];
+        } catch (DisposableEmailException $e) {
+            $output = ['success' => 0,
+                'msg' => $e->getMessage(),
             ];
         } catch (\Exception $e) {
             \Log::emergency('File:'.$e->getFile().'Line:'.$e->getLine().'Message:'.$e->getMessage());
@@ -293,6 +298,8 @@ class ManageUserController extends Controller
                 $user_data['bank_details'] = json_encode($request->input('bank_details'));
             }
 
+            app(\App\Utils\LoginSecurityUtil::class)->assertEmailAllowed($request->input('email'));
+
             DB::beginTransaction();
 
             if ($user_data['allow_login'] && $request->has('username')) {
@@ -353,6 +360,10 @@ class ManageUserController extends Controller
             ];
 
             DB::commit();
+        } catch (\App\Exceptions\DisposableEmailException $e) {
+            $output = ['success' => 0,
+                'msg' => $e->getMessage(),
+            ];
         } catch (\Exception $e) {
             DB::rollBack();
 

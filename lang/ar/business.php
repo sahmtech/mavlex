@@ -67,6 +67,7 @@ return [
     "accounting_method" => "طريقة المحاسبة",
     "fifo" => "(أول ذخول، أول خروج) FIFO",
     "lifo" => "(أخر ذخول، أول خروج) LIFO",
+    "avco" => "(التكلفة المتوسطة) AVG",
     "business_locations" => "فروع الشركة",
     "business_location" => "الفرع",
     "manage_your_business_locations" => "إدارة فروع الشركة",

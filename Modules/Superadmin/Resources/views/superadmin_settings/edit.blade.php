@@ -27,6 +27,11 @@
                     <div class="list-group">
                         <a href="#" class="list-group-item text-center tw-font-bold tw-text-sm md:tw-text-base active">@lang('superadmin::lang.super_admin_settings')</a>
                         <a href="#" class="list-group-item text-center tw-font-bold tw-text-sm md:tw-text-base">@lang('superadmin::lang.application_settings')</a>
+                        <a href="#" class="list-group-item text-center tw-font-bold tw-text-sm md:tw-text-base">@lang('two_factor.tab')</a>
+                        <a href="#" class="list-group-item text-center tw-font-bold tw-text-sm md:tw-text-base">@lang('turnstile.tab')</a>
+                        <a href="#" class="list-group-item text-center tw-font-bold tw-text-sm md:tw-text-base">@lang('login_security.tab')</a>
+                        <a href="#" class="list-group-item text-center tw-font-bold tw-text-sm md:tw-text-base">@lang('maintenance.tab')</a>
+                        <a href="#" class="list-group-item text-center tw-font-bold tw-text-sm md:tw-text-base">@lang('support_tickets.title')</a>
                         <a href="#" class="list-group-item text-center tw-font-bold tw-text-sm md:tw-text-base">@lang('superadmin::lang.email_smtp_settings')</a>
                         <a href="#" class="list-group-item text-center tw-font-bold tw-text-sm md:tw-text-base">@lang('superadmin::lang.payment_gateways')</a>
                         <a href="#" class="list-group-item text-center tw-font-bold tw-text-sm md:tw-text-base">@lang('superadmin::lang.backup')</a>
@@ -38,6 +43,11 @@
                 <div class="col-lg-10 col-md-10 col-sm-10 col-xs-10 pos-tab">
                     @include('superadmin::superadmin_settings.partials.super_admin_settings')
                     @include('superadmin::superadmin_settings.partials.application_settings')
+                    @include('superadmin::superadmin_settings.partials.two_factor_settings')
+                    @include('superadmin::superadmin_settings.partials.turnstile_settings')
+                    @include('superadmin::superadmin_settings.partials.login_security_settings')
+                    @include('superadmin::superadmin_settings.partials.maintenance_settings')
+                    @include('superadmin::superadmin_settings.partials.support_ticket_settings')
                     @include('superadmin::superadmin_settings.partials.email_smtp_settings')
                     @include('superadmin::superadmin_settings.partials.payment_gateways')
                     @include('superadmin::superadmin_settings.partials.backup')
@@ -69,6 +79,27 @@
         } else {
             $('div#dropbox_access_token_div').addClass('hide');
         }
+    });
+
+    $(document).on('click', '#sync_disposable_emails', function () {
+        var button = $(this);
+        button.prop('disabled', true);
+        $.ajax({
+            method: 'POST',
+            url: button.data('href'),
+            dataType: 'json',
+            data: { _token: $('meta[name="csrf-token"]').attr('content') },
+            success: function (result) {
+                if (result.success == 1) {
+                    toastr.success(result.msg);
+                } else {
+                    toastr.error(result.msg);
+                }
+            },
+            complete: function () {
+                button.prop('disabled', false);
+            }
+        });
     });
 
     $(document).ready( function(){

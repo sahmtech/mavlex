@@ -99,9 +99,10 @@
             color: #e0d6ed;
         }
     </style>
+    @yield('page_style')
 </head>
 
-<body>
+<body class="@yield('body_class')">
     @inject('request', 'Illuminate\Http\Request')
 
     <header class="auth-header">

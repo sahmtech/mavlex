@@ -86,18 +86,32 @@ class CoaController extends Controller
         if (request()->ajax()) {
             $balance_formula = $this->accountingUtil->balanceFormula('AA');
 
+            $withBalance = function ($query) use ($balance_formula) {
+                $query->select([
+                    DB::raw("(SELECT $balance_formula from accounting_accounts_transactions AS AAT
+                                        JOIN accounting_accounts AS AA ON AAT.accounting_account_id = AA.id
+                                        WHERE AAT.accounting_account_id = accounting_accounts.id) AS balance"),
+                    'accounting_accounts.*',
+                ])->orderBy('gl_code');
+            };
+
             $query = AccountingAccount::where('business_id', $business_id)
                 ->whereNull('parent_account_id')
                 ->with([
-                    'child_accounts' => function ($query) use ($balance_formula) {
-                        $query->select([DB::raw("(SELECT $balance_formula from accounting_accounts_transactions AS AAT
-                                        JOIN accounting_accounts AS AA ON AAT.accounting_account_id = AA.id
-                                        WHERE AAT.accounting_account_id = accounting_accounts.id) AS balance"), 'accounting_accounts.*']);
-                    },
+                    'child_accounts' => $withBalance,
+                    'child_accounts.child_accounts' => $withBalance,
+                    'child_accounts.child_accounts.child_accounts' => $withBalance,
+                    'child_accounts.child_accounts.child_accounts.child_accounts' => $withBalance,
                     'child_accounts.detail_type',
+                    'child_accounts.account_sub_type',
+                    'child_accounts.child_accounts.detail_type',
+                    'child_accounts.child_accounts.account_sub_type',
+                    'child_accounts.child_accounts.child_accounts.detail_type',
+                    'child_accounts.child_accounts.child_accounts.account_sub_type',
+                    'child_accounts.child_accounts.child_accounts.child_accounts.detail_type',
+                    'child_accounts.child_accounts.child_accounts.child_accounts.account_sub_type',
                     'detail_type',
                     'account_sub_type',
-                    'child_accounts.account_sub_type',
                 ])
                 ->select([
                     DB::raw("(SELECT $balance_formula
@@ -194,11 +208,10 @@ class CoaController extends Controller
 
         $user_id = request()->session()->get('user.id');
 
-        $default_accounts = AccountingUtil::Default_Accounts($business_id, $user_id);
-
-
         if (AccountingAccount::where('business_id', $business_id)->doesntExist()) {
-            AccountingAccount::insert($default_accounts);
+            DB::transaction(function () use ($business_id, $user_id) {
+                AccountingUtil::createDefaultChart($business_id, $user_id);
+            });
         }
 
         //redirect back

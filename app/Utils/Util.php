@@ -1728,6 +1728,9 @@ class Util
             }
         }
 
+        app(LoginSecurityUtil::class)->assertEmailAllowed($user_details['email'] ?? null);
+        $user_details['email_verified_at'] = now();
+
         //Create the user
         $user = User::create($user_details);
 

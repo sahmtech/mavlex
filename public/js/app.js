@@ -2672,6 +2672,25 @@ $(document).on('click', 'button.activate-deactivate-location', function(){
     });
 });
 
+$(document).on('click', '#acknowledge-popup', function () {
+    var button = $(this);
+    var ids = String(button.data('ids') || '').split(',').filter(Boolean);
+    button.prop('disabled', true);
+    $.ajax({
+        method: 'POST',
+        url: '/communicator/acknowledge',
+        data: { ids: ids },
+        dataType: 'json',
+        success: function () {
+            $('.view_modal').modal('hide');
+            $('.view_modal').html('');
+        },
+        complete: function () {
+            button.prop('disabled', false);
+        }
+    });
+});
+
 function getTotalUnreadNotifications(){
     if ($('span.notifications_count').length) {
         var href = '/get-total-unread';
@@ -2683,8 +2702,11 @@ function getTotalUnreadNotifications(){
                 if (data.total_unread != 0 ) {
                     $('span.notifications_count').text(data.total_unread);
                 }
-                if (data.notification_html) {
+                if (data.notification_html && !$('.view_modal').is(':visible')) {
                     $('.view_modal').html(data.notification_html);
+                    if ($('#acknowledge-popup').length) {
+                        $('.view_modal').modal({backdrop: 'static', keyboard: false});
+                    }
                     $('.view_modal').modal('show');
                 }
             },

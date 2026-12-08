@@ -52,6 +52,7 @@ use App\Http\Controllers\SellingPriceGroupController;
 use App\Http\Controllers\SellPosController;
 use App\Http\Controllers\SellReturnController;
 use App\Http\Controllers\ShishaInvoiceCleanupController;
+use App\Http\Controllers\BusinessSupportTicketController;
 use App\Http\Controllers\StockAdjustmentController;
 use App\Http\Controllers\StockTransferController;
 use App\Http\Controllers\TaxonomyController;
@@ -60,6 +61,8 @@ use App\Http\Controllers\TransactionPaymentController;
 use App\Http\Controllers\TypesOfServiceController;
 use App\Http\Controllers\UnitController;
 use App\Http\Controllers\UpdateProductSkuController;
+use App\Http\Controllers\Auth\TwoFactorChallengeController;
+use App\Http\Controllers\TwoFactorController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\VariationTemplateController;
 use App\Http\Controllers\WarrantyController;
@@ -87,6 +90,10 @@ Route::middleware(['setData'])->group(function () {
 
     Auth::routes();
 
+    Route::get('/two-factor-challenge', [TwoFactorChallengeController::class, 'create'])->name('two-factor.challenge');
+    Route::post('/two-factor-challenge', [TwoFactorChallengeController::class, 'store'])->middleware('throttle:6,1')->name('two-factor.challenge.store');
+    Route::post('/two-factor-challenge/cancel', [TwoFactorChallengeController::class, 'cancel'])->name('two-factor.challenge.cancel');
+
     Route::get('/business/register', [BusinessController::class, 'getRegister'])->name('business.getRegister');
     Route::post('/business/register', [BusinessController::class, 'postRegister'])->name('business.postRegister');
     Route::post('/business/register/check-username', [BusinessController::class, 'postCheckUsername'])->name('business.postCheckUsername');
@@ -104,7 +111,7 @@ Route::middleware(['setData'])->group(function () {
 });
 
 //Routes for authenticated users only
-Route::middleware(['setData', 'auth', 'SetSessionData', 'language', 'timezone', 'AdminSidebarMenu', 'CheckUserLogin'])->group(function () {
+Route::middleware(['setData', 'auth', 'SetSessionData', 'language', 'timezone', 'AdminSidebarMenu', 'CheckUserLogin', 'twoFactor'])->group(function () {
     Route::get('pos/payment/{id}', [SellPosController::class, 'edit'])->name('edit-pos-payment');
     Route::get('service-staff-availability', [SellPosController::class, 'showServiceStaffAvailibility']);
     Route::get('pause-resume-service-staff-timer/{user_id}', [SellPosController::class, 'pauseResumeServiceStaffTimer']);
@@ -124,6 +131,14 @@ Route::middleware(['setData', 'auth', 'SetSessionData', 'language', 'timezone', 
     Route::get('/home/sales-payment-dues', [HomeController::class, 'getSalesPaymentDues']);
     Route::post('/attach-medias-to-model', [HomeController::class, 'attachMediasToGivenModel'])->name('attach.medias.to.model');
     Route::get('/calendar', [HomeController::class, 'getCalendar'])->name('calendar');
+    Route::post('/communicator/acknowledge', [\Modules\Superadmin\Http\Controllers\CommunicatorController::class, 'acknowledge'])->name('communicator.acknowledge');
+
+    Route::get('/support', [BusinessSupportTicketController::class, 'index'])->name('support.index');
+    Route::get('/support/create', [BusinessSupportTicketController::class, 'create'])->name('support.create');
+    Route::post('/support', [BusinessSupportTicketController::class, 'store'])->name('support.store');
+    Route::get('/support/attachments/{id}', [BusinessSupportTicketController::class, 'download'])->name('support.attachment');
+    Route::get('/support/{id}', [BusinessSupportTicketController::class, 'show'])->name('support.show');
+    Route::post('/support/{id}/reply', [BusinessSupportTicketController::class, 'reply'])->name('support.reply');
 
     Route::post('/test-email', [BusinessController::class, 'testEmailConfiguration']);
     Route::post('/test-sms', [BusinessController::class, 'testSmsConfiguration']);
@@ -132,6 +147,12 @@ Route::middleware(['setData', 'auth', 'SetSessionData', 'language', 'timezone', 
     Route::get('/user/profile', [UserController::class, 'getProfile'])->name('user.getProfile');
     Route::post('/user/update', [UserController::class, 'updateProfile'])->name('user.updateProfile');
     Route::post('/user/update-password', [UserController::class, 'updatePassword'])->name('user.updatePassword');
+    Route::get('/user/two-factor', [TwoFactorController::class, 'index'])->name('two-factor.setup');
+    Route::post('/user/two-factor/prepare', [TwoFactorController::class, 'prepare'])->middleware('throttle:6,1')->name('two-factor.prepare');
+    Route::post('/user/two-factor/confirm', [TwoFactorController::class, 'confirm'])->middleware('throttle:6,1')->name('two-factor.confirm');
+    Route::post('/user/two-factor/disable', [TwoFactorController::class, 'disable'])->middleware('throttle:6,1')->name('two-factor.disable');
+    Route::post('/user/two-factor/recovery', [TwoFactorController::class, 'recovery'])->middleware('throttle:6,1')->name('two-factor.recovery');
+    Route::post('/user/two-factor/pause', [TwoFactorController::class, 'pause'])->middleware('throttle:6,1')->name('two-factor.pause');
 
     Route::resource('brands', BrandController::class);
 

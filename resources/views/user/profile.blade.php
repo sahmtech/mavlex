@@ -64,6 +64,7 @@
     </div>
 </div>
 {!! Form::close() !!}
+@include('user.partials.two_factor_profile_card')
 {!! Form::open(['url' => action([\App\Http\Controllers\UserController::class, 'updateProfile']), 'method' => 'post', 'id' => 'edit_user_profile_form', 'files' => true ]) !!}
 <div class="row">
     <div class="col-sm-8">

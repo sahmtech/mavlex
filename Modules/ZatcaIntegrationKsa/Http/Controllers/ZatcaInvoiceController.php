@@ -40,6 +40,36 @@ class ZatcaInvoiceController extends Controller
             return null;
         }
     }
+
+    /**
+     * A 502/503/504 or a dropped connection is ZATCA's gateway, not a rejected invoice.
+     * Store a short message and leave the sync button available.
+     */
+    private function abortOnZatcaGateway($transaction, array $response, array $document): ?array
+    {
+        if (empty($response['temporary'])) {
+            return null;
+        }
+
+        $message = $response['message'] ?? __('zatcaintegrationksa::lang.zatca_gateway_unavailable', ['status' => 502]);
+
+        $transaction->zatca_status = 'failed';
+        $transaction->save();
+
+        $document['hash'] = $response['hash'] ?? null;
+        $document['xml'] = null;
+        $document['sent_to_zatca'] = false;
+        $document['sent_to_zatca_status'] = 'failed';
+        $document['signing_time'] = $response['signing_time'] ?? null;
+        $document['response'] = $message;
+        $document['response_source'] = 'self';
+        $this->storeZatcaDocument($document);
+
+        return [
+            'success' => 0,
+            'msg' => $message,
+        ];
+    }
     public function salesList()
     {
         if (!auth()->user()->can('ZatcaIntegrationKsa.sales')) {
@@ -418,6 +448,19 @@ class ZatcaInvoiceController extends Controller
                 ->setPrivateKeyEncoded($privateKeyEncoded)
                 ->setCertificateSecret($certificateSecret)
                 ->sendDocument($document); // false for developer portal, true otherwise
+
+            $gateway = $this->abortOnZatcaGateway($sell, $response, [
+                'icv' => $icv,
+                'uuid' => $uuid,
+                'type' => 'sale',
+                'transaction_id' => $sell->id,
+                'location_id' => $sell->location_id,
+                'business_id' => $sell->business_id,
+                'portal_mode' => $setting['portal_mode'],
+            ]);
+            if ($gateway) {
+                return $gateway;
+            }
 
             // Log the invoice generation response.
             $this->storeZatcaDocument([
@@ -841,6 +884,19 @@ class ZatcaInvoiceController extends Controller
                 ->setCertificateSecret($certificateSecret)
                 ->sendDocument($document); // false for developer portal, true otherwise
 
+            $gateway = $this->abortOnZatcaGateway($sell_return, $response, [
+                'icv' => $icv,
+                'uuid' => $uuid,
+                'type' => 'sale-return',
+                'transaction_id' => $sell_return->id,
+                'location_id' => $sell->location_id,
+                'business_id' => $sell->business_id,
+                'portal_mode' => $setting['portal_mode'],
+            ]);
+            if ($gateway) {
+                return $gateway;
+            }
+
             // Log the invoice generation response.
             $this->storeZatcaDocument([
                 'icv' => $icv, // Replace with actual ICV value
@@ -1218,6 +1274,20 @@ class ZatcaInvoiceController extends Controller
                 ->setPrivateKeyEncoded($privateKeyEncoded)
                 ->setCertificateSecret($certificateSecret)
                 ->sendDocument($document); // false for developer portal, true otherwise
+
+            $gatewayTransaction = !empty($credit_note->return_parent_id) ? $credit_note : $sell;
+            $gateway = $this->abortOnZatcaGateway($gatewayTransaction, $response, [
+                'icv' => $icv,
+                'uuid' => $uuid,
+                'type' => 'sale-return',
+                'transaction_id' => $gatewayTransaction->id,
+                'location_id' => $sell->location_id,
+                'business_id' => $sell->business_id,
+                'portal_mode' => $setting['portal_mode'],
+            ]);
+            if ($gateway) {
+                return $gateway;
+            }
 
             // Log the invoice generation response.
             $this->storeZatcaDocument([

@@ -81,6 +81,8 @@ class UserController extends Controller
                 $input['bank_details'] = json_encode($request->input('bank_details'));
             }
 
+            app(\App\Utils\LoginSecurityUtil::class)->assertEmailAllowed($request->input('email'));
+
             $user = User::find($user_id);
             $user->update($input);
 
@@ -94,6 +96,10 @@ class UserController extends Controller
 
             $output = ['success' => 1,
                 'msg' => __('lang_v1.profile_updated_successfully'),
+            ];
+        } catch (\App\Exceptions\DisposableEmailException $e) {
+            $output = ['success' => 0,
+                'msg' => $e->getMessage(),
             ];
         } catch (\Exception $e) {
             \Log::emergency('File:'.$e->getFile().'Line:'.$e->getLine().'Message:'.$e->getMessage());

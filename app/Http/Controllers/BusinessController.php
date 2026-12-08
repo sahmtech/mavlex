@@ -19,6 +19,9 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Spatie\Permission\Models\Permission;
 use App\Rules\ReCaptcha;
+use App\Rules\Turnstile;
+use App\Utils\LoginSecurityUtil;
+use App\Utils\TurnstileUtil;
 use Illuminate\Support\Facades\Validator;
 
 class BusinessController extends Controller
@@ -167,13 +170,29 @@ class BusinessController extends Controller
                 ]
             );
 
-            if (config('constants.enable_recaptcha')) {
+            if (app(TurnstileUtil::class)->isActive()) {
+                $captchaValidator = Validator::make($request->all(), [
+                    'cf-turnstile-response' => ['required', new Turnstile],
+                ], [
+                    'cf-turnstile-response.required' => __('turnstile.required'),
+                ]);
+                if ($captchaValidator->fails()) {
+                    return back()->withErrors($captchaValidator)->withInput();
+                }
+            } elseif (config('constants.enable_recaptcha')) {
                 $recaptcha_validator = Validator::make($request->all(), [
-                    'g-recaptcha-response' => ['required', new \App\Rules\ReCaptcha]
+                    'g-recaptcha-response' => ['required', new ReCaptcha],
                 ]);
                 if ($recaptcha_validator->fails()) {
                     return back()->withErrors($recaptcha_validator)->withInput();
                 }
+            }
+
+            $loginSecurity = app(LoginSecurityUtil::class);
+            if ($loginSecurity->isDisposable($request->input('email'))) {
+                return back()->withErrors([
+                    'email' => __('login_security.disposable_email'),
+                ])->withInput();
             }
 
 
@@ -185,6 +204,10 @@ class BusinessController extends Controller
             $owner_details['language'] = empty($owner_details['language']) ? config('app.locale') : $owner_details['language'];
 
             $user = User::create_user($owner_details);
+            if (! $loginSecurity->requiresEmailVerification()) {
+                $user->email_verified_at = now();
+                $user->save();
+            }
 
             $business_details = $request->only(['name', 'start_date', 'currency_id', 'time_zone',
                 'fy_start_month', 'accounting_method', 'tax_label_1', 'tax_number_1',
@@ -308,10 +331,7 @@ class BusinessController extends Controller
             $months[$i] = __('business.months.'.$i);
         }
 
-        $accounting_methods = [
-            'fifo' => __('business.fifo'),
-            'lifo' => __('business.lifo'),
-        ];
+        $accounting_methods = $this->businessUtil->allAccountingMethods();
         $commission_agent_dropdown = [
             '' => __('lang_v1.disable'),
             'logged_in_user' => __('lang_v1.logged_in_user'),

@@ -15,7 +15,13 @@ class CheckUserLogin
      */
     public function handle($request, Closure $next)
     {
-        if (($request->user()->user_type != 'user' || $request->user()->allow_login != 1) && request()->segment(1) != 'home') {
+        $user = $request->user();
+        $blockedType = $user->user_type != 'user';
+        $blockedLogin = $user->allow_login != 1;
+        $isHome = request()->segment(1) == 'home';
+        $isTwoFactorSetup = $request->is('user/two-factor', 'user/two-factor/*');
+
+        if (($blockedType || $blockedLogin) && ! $isHome && ! ($blockedType && $isTwoFactorSetup)) {
             abort(403, 'Unauthorized action.');
         }
 

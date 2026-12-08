@@ -189,6 +189,23 @@
                     {{ @format_date('now') }}
                 </button>
 
+                @if (! empty(session('user.business_id')))
+                    <a href="{{ route('support.index') }}"
+                        class="tw-inline-flex tw-transition-all tw-duration-200 tw-gap-2 tw-bg-@if(!empty(session('business.theme_color'))){{session('business.theme_color')}}@else{{'primary'}}@endif-800 hover:tw-bg-@if(!empty(session('business.theme_color'))){{session('business.theme_color')}}@else{{'primary'}}@endif-700 tw-py-1.5 tw-px-3 tw-rounded-lg tw-items-center tw-justify-center tw-text-sm tw-font-medium tw-ring-1 tw-ring-white/10 hover:tw-text-white tw-text-white">
+                        <svg aria-hidden="true" class="tw-size-5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"
+                            stroke-width="1.5" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round">
+                            <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+                            <path d="M12 12m-4 0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0" />
+                            <path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" />
+                            <path d="M15 15l3.35 3.35" />
+                            <path d="M9 15l-3.35 3.35" />
+                            <path d="M5.65 5.65l3.35 3.35" />
+                            <path d="M18.35 5.65l-3.35 3.35" />
+                        </svg>
+                        @lang('support_tickets.customer_menu')
+                    </a>
+                @endif
+
                 @include('layouts.partials.header-notifications')
 
 
