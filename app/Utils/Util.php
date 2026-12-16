@@ -1670,6 +1670,44 @@ class Util
     }
 
     /**
+     * Cashier PINs start working for a business once one of its admins has a
+     * PIN. Until then the cashier works as it did before PINs existed.
+     */
+    public function isManagerPinEnabled($business_id)
+    {
+        return User::where('business_id', $business_id)
+            ->where('status', 'active')
+            ->where('is_enable_service_staff_pin', 1)
+            ->whereNotNull('service_staff_pin')
+            ->where('service_staff_pin', '!=', '')
+            ->get()
+            ->contains(function ($user) use ($business_id) {
+                return $this->is_admin($user, $business_id);
+            });
+    }
+
+    /**
+     * Is this staff PIN already used by another active user of the business?
+     * The cashier identifies the employee by the PIN alone, so it must be unique.
+     */
+    public function isStaffPinUsed($business_id, $pin, $except_user_id = null)
+    {
+        $pin = trim((string) $pin);
+        if ($pin === '') {
+            return false;
+        }
+
+        return User::where('business_id', $business_id)
+            ->where('status', 'active')
+            ->where('is_enable_service_staff_pin', 1)
+            ->where('service_staff_pin', $pin)
+            ->when(! empty($except_user_id), function ($query) use ($except_user_id) {
+                $query->where('id', '!=', $except_user_id);
+            })
+            ->exists();
+    }
+
+    /**
      * Register user
      */
     public function createUser($request)
@@ -1686,6 +1724,9 @@ class Util
         $user_details['user_type'] = ! empty($user_details['user_type']) ? $user_details['user_type'] : 'user';
 
         $user_details['is_enable_service_staff_pin'] = ! empty($request->input('is_enable_service_staff_pin')) ? true : false;
+        if (isset($user_details['service_staff_pin'])) {
+            $user_details['service_staff_pin'] = trim($user_details['service_staff_pin']);
+        }
 
         $business_id = Auth::user()->business_id;
         $user_details['business_id'] = $business_id;

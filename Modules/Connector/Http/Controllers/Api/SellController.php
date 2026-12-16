@@ -910,7 +910,7 @@ class SellController extends ApiController
         //TODO::Check customer credit limit
         try {
             $sells = $request->input('sells');
-            $user = Auth::user();
+            $user = $this->cashierUser($request);
 
             $business_id = $user->business_id;
             $business = Business::find($business_id);
@@ -923,6 +923,13 @@ class SellController extends ApiController
 
 
             foreach ($sells as $sell_data) {
+                $stored = $this->alreadyStoredSell($sell_data, $business_id);
+                if (! empty($stored)) {
+                    $output[] = $stored;
+
+                    continue;
+                }
+
                 try {
                     DB::beginTransaction();
 
@@ -1638,6 +1645,31 @@ class SellController extends ApiController
         return $transaction;
     }
 
+    /**
+     * The cashier may send an invoice again: the reply was lost, or a backup was
+     * restored. Only newer cashier versions ask for this check.
+     */
+    private function alreadyStoredSell($data, $business_id)
+    {
+        if (! is_array($data) || empty($data['skip_if_stored']) || empty($data['invoice_no'])) {
+            return null;
+        }
+        $minute = substr((string) ($data['transaction_date'] ?? ''), 0, 16);
+        if (! preg_match('/^\d{4}-\d\d-\d\d \d\d:\d\d$/', $minute)) {
+            return null;
+        }
+
+        return Transaction::where('business_id', $business_id)
+            ->where('type', 'sell')
+            ->where('location_id', $data['location_id'] ?? 0)
+            ->where('invoice_no', $data['invoice_no'])
+            ->whereBetween('transaction_date', [$minute.':00', $minute.':59'])
+            ->with(['sell_lines' => function ($query) {
+                $query->whereNull('parent_sell_line_id')->orderBy('id');
+            }, 'payment_lines', 'contact'])
+            ->first();
+    }
+
     private function sellStoreError($e)
     {
         $message = $e instanceof \Throwable ? $e->getMessage() : (string) $e;
@@ -2252,13 +2284,13 @@ class SellController extends ApiController
     public function addSellReturn(Request $request)
     {
         try {
-            $input = $request->except('_token');
+            $input = $request->except(['_token', 'cashier_user_id', 'cashier_proof']);
 
             if (empty($input['products']) || empty($input['transaction_id'])) {
                 throw new \Exception('transaction_id and products are required');
             }
 
-            $user = Auth::user();
+            $user = $this->cashierUser($request);
             $business_id = $user->business_id;
 
             foreach ($input['products'] as $index => $product) {

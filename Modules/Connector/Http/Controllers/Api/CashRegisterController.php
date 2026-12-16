@@ -202,7 +202,7 @@ class CashRegisterController extends ApiController
      */
     public function store(Request $request)
     {
-        $user = Auth::user();
+        $user = $this->cashierUser($request);
         $business_id = $user->business_id;
 
         $register_data = $request->only(['status', 'location_id',
@@ -325,7 +325,7 @@ class CashRegisterController extends ApiController
 public function update(Request $request, $id)
     {
         try {
-            $user = Auth::user();
+            $user = $this->cashierUser($request);
             $business_id = $user->business_id;
             DB::beginTransaction();
 
@@ -337,10 +337,17 @@ public function update(Request $request, $id)
             $input['status'] = 'close';
             $input['denominations'] = !empty(request()->input('denominations')) ? json_encode(request()->input('denominations')) : null;
 
-            CashRegister::find($id)->where('user_id', $user_id)
-                ->where('status', 'open')
-                ->update($input);
-            $register =  CashRegister::find($id);
+            // The register must belong to this user in this business. Only that
+            // one register is closed. Calling where() on the model returned by
+            // find() started a new query without the id, which closed every
+            // open register of the user (web POS ones included).
+            $register = CashRegister::where('business_id', $business_id)
+                ->where('user_id', $user_id)
+                ->findOrFail($id);
+
+            if ($register->status == 'open') {
+                $register->update($input);
+            }
 
             $openAt = $this->clientDateTime($request, ['created_at', 'open_time', 'opened_at', 'opening_time']);
             if (! empty($register) && ! empty($openAt) && (empty($register->created_at) || strtotime($openAt) < strtotime($register->created_at))) {
@@ -358,8 +365,20 @@ public function update(Request $request, $id)
                 ->where('created_by', $user->id)
                 ->with(['payment_lines'])
                 ->get();
-    
+
+            // A retried close (e.g. response lost on the way back) must not
+            // record the same sells twice in this register.
+            $already_linked = $register->cash_register_transactions()
+                ->where('transaction_type', 'sell')
+                ->whereNotNull('transaction_id')
+                ->pluck('transaction_id')
+                ->all();
+
+            $cash_register_payments = [];
             foreach ($sells as $sell) {
+                if (in_array($sell->id, $already_linked)) {
+                    continue;
+                }
                 foreach ($sell->payment_lines as $payment) {
                     $cash_register_payments[] = new CashRegisterTransaction([
                         'amount' => $payment->amount,

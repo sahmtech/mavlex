@@ -74,6 +74,17 @@
 
                             <div class="col-sm-6">
                                 <div class="form-group">
+                                    {!! Form::label('cashier_device_count', __('cashier_devices.package_count') . ':') !!}
+                                    {!! Form::number('cashier_device_count', 0, ['class' => 'form-control', 'required', 'min' => 0]) !!}
+
+                                    <span class="help-block">
+                                        @lang('superadmin::lang.infinite_help')
+                                    </span>
+                                </div>
+                            </div>
+
+                            <div class="col-sm-6">
+                                <div class="form-group">
                                     {!! Form::label('product_count', __('superadmin::lang.product_count') . ':') !!}
                                     {!! Form::number('product_count', null, ['class' => 'form-control', 'required', 'min' => 0]) !!}
 

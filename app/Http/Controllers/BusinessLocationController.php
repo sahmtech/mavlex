@@ -93,7 +93,10 @@ class BusinessLocationController extends Controller
                 ->make(false);
         }
 
-        return view('business_location.index');
+        $cashier_device_locations = app(\App\Utils\CashierDeviceUtil::class)
+            ->locationsFor(auth()->user(), request()->session()->get('user.business_id'));
+
+        return view('business_location.index')->with(compact('cashier_device_locations'));
     }
 
     /**

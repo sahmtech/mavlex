@@ -302,6 +302,17 @@
                     confirm_password: {
                         equalTo: "#password"
                     },
+                    service_staff_pin: {
+                        remote: {
+                            url: "/users/check-staff-pin",
+                            type: "post",
+                            data: {
+                                service_staff_pin: function() {
+                                    return $( "#service_staff_pin" ).val();
+                                }
+                            }
+                        }
+                    },
                     username: {
                         minlength: 5,
                         remote: {

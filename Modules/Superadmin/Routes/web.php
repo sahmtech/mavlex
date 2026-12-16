@@ -47,6 +47,11 @@ Route::middleware('web', 'auth', 'language', 'AdminSidebarMenu', 'superadmin')->
     Route::post('/support-tickets/{id}/reply', [Modules\Superadmin\Http\Controllers\SupportTicketController::class, 'reply'])->name('superadmin.support-tickets.reply');
     Route::post('/support-tickets/{id}/status', [Modules\Superadmin\Http\Controllers\SupportTicketController::class, 'updateStatus'])->name('superadmin.support-tickets.status');
     Route::post('/support-tickets/{id}/department', [Modules\Superadmin\Http\Controllers\SupportTicketController::class, 'updateTicketDepartment'])->name('superadmin.support-tickets.department');
+    Route::get('/cashier-devices', [Modules\Superadmin\Http\Controllers\CashierDeviceController::class, 'index'])->name('superadmin.cashier-devices');
+    Route::post('/cashier-devices/limit/{business_id}', [Modules\Superadmin\Http\Controllers\CashierDeviceController::class, 'updateLimit'])->name('superadmin.cashier-devices.limit');
+    Route::post('/cashier-devices/{id}/block', [Modules\Superadmin\Http\Controllers\CashierDeviceController::class, 'toggleBlock'])->name('superadmin.cashier-devices.block');
+    Route::get('/cashier-errors', [Modules\Superadmin\Http\Controllers\CashierErrorController::class, 'index'])->name('superadmin.cashier-errors');
+    Route::post('/cashier-errors/{id}/toggle', [Modules\Superadmin\Http\Controllers\CashierErrorController::class, 'toggle'])->name('superadmin.cashier-errors.toggle');
     Route::get('/zatca-log', [Modules\Superadmin\Http\Controllers\ZatcaSyncLogController::class, 'index'])->name('superadmin.zatca-log');
     Route::get('/sessions', [Modules\Superadmin\Http\Controllers\SessionManagementController::class, 'index'])->name('superadmin.sessions');
     Route::get('/sessions/stats', [Modules\Superadmin\Http\Controllers\SessionManagementController::class, 'stats'])->name('superadmin.sessions.stats');

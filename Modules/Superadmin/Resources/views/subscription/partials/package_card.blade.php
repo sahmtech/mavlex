@@ -57,6 +57,12 @@
 
                 @lang('superadmin::lang.users')
             </div>
+            @if ($package->cashier_device_count > 0)
+                <div class="tw-flex tw-gap-2 tw-items-center tw-text-[#1f1f1f]">
+                    <i class="fa fa-check tw-text-accent"></i>
+                    {{ $package->cashier_device_count }} @lang('cashier_devices.title')
+                </div>
+            @endif
             <div class="tw-flex tw-gap-2 tw-items-center tw-text-[#1f1f1f]">
                 <i class="fa fa-check tw-text-accent"></i>
                 @if ($package->product_count == 0)

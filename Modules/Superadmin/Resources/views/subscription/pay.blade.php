@@ -46,6 +46,10 @@
 						@lang('superadmin::lang.users')
 					</li>
 
+					@if($package->cashier_device_count > 0)
+						<li>{{$package->cashier_device_count}} @lang('cashier_devices.title')</li>
+					@endif
+
 					<li>
 						@if($package->product_count == 0)
 							@lang('superadmin::lang.unlimited')

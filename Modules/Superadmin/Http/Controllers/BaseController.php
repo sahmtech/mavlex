@@ -87,6 +87,7 @@ class BaseController extends Controller
         $subscription['package_details'] = [
             'location_count' => $package->location_count,
             'user_count' => $package->user_count,
+            'cashier_device_count' => (int) $package->cashier_device_count,
             'product_count' => $package->product_count,
             'invoice_count' => $package->invoice_count,
             'name' => $package->name,

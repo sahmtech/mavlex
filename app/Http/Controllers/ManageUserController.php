@@ -129,6 +129,11 @@ class ManageUserController extends Controller
             abort(403, 'Unauthorized action.');
         }
 
+        if (! empty($request->input('is_enable_service_staff_pin'))
+            && $this->moduleUtil->isStaffPinUsed(request()->session()->get('user.business_id'), $request->input('service_staff_pin'))) {
+            return $this->staffPinUsedResponse($request);
+        }
+
         try {
             if (! empty($request->input('dob'))) {
                 $request['dob'] = $this->moduleUtil->uf_date($request->input('dob'));
@@ -250,6 +255,22 @@ class ManageUserController extends Controller
             abort(403, 'Unauthorized action.');
         }
 
+        if (! empty($request->input('is_enable_service_staff_pin'))) {
+            $business_id = request()->session()->get('user.business_id');
+            $current = User::where('business_id', $business_id)->findOrFail($id);
+            $pin = trim((string) $request->input('service_staff_pin'));
+            // The stored PIN is checked only when it starts working again, so
+            // other edits of a user who already shares a PIN are not blocked.
+            $starts_working = $current->is_enable_service_staff_pin != 1
+                || ($current->status != 'active' && ! empty($request->input('is_active')));
+            if ($pin === '' && $starts_working) {
+                $pin = $current->service_staff_pin;
+            }
+            if ($this->moduleUtil->isStaffPinUsed($business_id, $pin, $id)) {
+                return $this->staffPinUsedResponse($request);
+            }
+        }
+
         try {
             $user_data = $request->only(['surname', 'first_name', 'last_name', 'email', 'selected_contacts', 'marital_status',
                 'blood_group', 'contact_number', 'fb_link', 'twitter_link', 'social_media_1',
@@ -281,7 +302,7 @@ class ManageUserController extends Controller
 
 
             if (! empty($request->input('service_staff_pin'))) {
-                $user_data['service_staff_pin'] = $request->input('service_staff_pin');
+                $user_data['service_staff_pin'] = trim($request->input('service_staff_pin'));
             }
             
 
@@ -375,6 +396,31 @@ class ManageUserController extends Controller
         }
 
         return redirect('users')->with('status', $output);
+    }
+
+    /**
+     * Live check of the staff PIN in the add and edit user forms.
+     */
+    public function checkStaffPinUnique(Request $request)
+    {
+        if (! auth()->user()->can('user.create') && ! auth()->user()->can('user.update')) {
+            abort(403, 'Unauthorized action.');
+        }
+
+        $used = $this->moduleUtil->isStaffPinUsed(
+            $request->session()->get('user.business_id'),
+            $request->input('service_staff_pin'),
+            $request->input('user_id')
+        );
+
+        return response()->json($used ? __('lang_v1.staff_pin_already_used') : true);
+    }
+
+    private function staffPinUsedResponse(Request $request)
+    {
+        return redirect()->back()
+            ->withInput($request->except(['password', 'confirm_password', 'service_staff_pin']))
+            ->with('status', ['success' => 0, 'msg' => __('lang_v1.staff_pin_already_used')]);
     }
 
     private function getAdmins()

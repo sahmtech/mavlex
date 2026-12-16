@@ -87,6 +87,24 @@
 			  	</a>
 			</li>
 
+			<li class="{{ $request->segment(2) == 'cashier-devices' ? 'active active-sub' : '' }}">
+				<a href="{{ route('superadmin.cashier-devices') }}">
+					<i class="fa fa-desktop"></i>
+					<span class="title">
+						@lang('cashier_devices.title')
+					</span>
+			  	</a>
+			</li>
+
+			<li class="{{ $request->segment(2) == 'cashier-errors' ? 'active active-sub' : '' }}">
+				<a href="{{ route('superadmin.cashier-errors') }}">
+					<i class="fa fa-bug"></i>
+					<span class="title">
+						@lang('cashier_errors.title')
+					</span>
+			  	</a>
+			</li>
+
 			<li class="{{ $request->segment(2) == 'zatca-log' ? 'active active-sub' : '' }}">
 				<a href="{{ route('superadmin.zatca-log') }}">
 					<i class="fa fa-file-text-o"></i>

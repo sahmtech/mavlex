@@ -286,8 +286,15 @@ class ContactController extends ApiController
      */
     public function index()
     {
+        // The cashier app cannot finish its first download without this list.
+        // A user who may sell but may not view contacts gets only the default
+        // (walk-in) customer instead of a 403.
+        $only_default = false;
         if (! auth()->user()->can('supplier.view') && ! auth()->user()->can('customer.view') && ! auth()->user()->can('customer.view_own') && ! auth()->user()->can('supplier.view_own')) {
-            abort(403, 'Unauthorized action.');
+            if (! auth()->user()->can('sell.create')) {
+                abort(403, 'Unauthorized action.');
+            }
+            $only_default = true;
         }
 
         $user = Auth::user();
@@ -296,6 +303,10 @@ class ContactController extends ApiController
         $type = request()->get('type', null);
 
         $query = Contact::where('business_id', $business_id);
+
+        if ($only_default) {
+            $query->where('is_default', 1);
+        }
 
         if ($type == 'supplier') {
             $query->onlySuppliers();

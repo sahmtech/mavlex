@@ -145,6 +145,16 @@ class DataController extends Controller
                                 ['icon' => '', 'active' => request()->segment(2) == 'sessions']
                             );
                             $sub->url(
+                                route('superadmin.cashier-devices'),
+                                __('cashier_devices.title'),
+                                ['icon' => '', 'active' => request()->segment(2) == 'cashier-devices']
+                            );
+                            $sub->url(
+                                route('superadmin.cashier-errors'),
+                                __('cashier_errors.title'),
+                                ['icon' => '', 'active' => request()->segment(2) == 'cashier-errors']
+                            );
+                            $sub->url(
                                 route('superadmin.zatca-log'),
                                 __('session_mgmt.zatca_log'),
                                 ['icon' => '', 'active' => request()->segment(2) == 'zatca-log']

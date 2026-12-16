@@ -2,7 +2,14 @@
 
 use Illuminate\Support\Facades\Route;
 
-Route::middleware('auth:api', 'timezone')->prefix('connector/api')->group(function () {
+Route::middleware('auth:api', 'timezone', \App\Http\Middleware\CheckCashierDevice::class)->prefix('connector/api')->group(function () {
+    Route::post('cashier-device/link', [Modules\Connector\Http\Controllers\Api\CashierDeviceController::class, 'link']);
+    Route::post('cashier-device/register-existing', [Modules\Connector\Http\Controllers\Api\CashierDeviceController::class, 'registerExisting']);
+    Route::post('cashier-device/status', [Modules\Connector\Http\Controllers\Api\CashierDeviceController::class, 'status']);
+    Route::post('cashier-errors', [Modules\Connector\Http\Controllers\Api\CashierErrorController::class, 'store'])->middleware('throttle:30,1');
+    Route::post('cashier-backup/key', [Modules\Connector\Http\Controllers\Api\CashierBackupController::class, 'key']);
+    Route::post('cashier-backup/check', [Modules\Connector\Http\Controllers\Api\CashierBackupController::class, 'check']);
+
     Route::resource('business-location', Modules\Connector\Http\Controllers\Api\BusinessLocationController::class)->only('index', 'show');
 
     Route::resource('contactapi', Modules\Connector\Http\Controllers\Api\ContactController::class)->only('index', 'show', 'store', 'update');
@@ -26,6 +33,8 @@ Route::middleware('auth:api', 'timezone')->prefix('connector/api')->group(functi
     Route::resource('table', Modules\Connector\Http\Controllers\Api\TableController::class)->only('index', 'show');
 
     Route::get('user/loggedin', [Modules\Connector\Http\Controllers\Api\UserController::class, 'loggedin']);
+    Route::post('verify-manager-pin', [Modules\Connector\Http\Controllers\Api\UserController::class, 'verifyManagerPin']);
+    Route::post('verify-cashier-pin', [Modules\Connector\Http\Controllers\Api\UserController::class, 'verifyCashierPin']);
     Route::post('user-registration', [Modules\Connector\Http\Controllers\Api\UserController::class, 'registerUser']);
     Route::resource('user', Modules\Connector\Http\Controllers\Api\UserController::class)->only('index', 'show');
 

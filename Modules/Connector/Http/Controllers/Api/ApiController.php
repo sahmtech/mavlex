@@ -71,6 +71,38 @@ class ApiController extends Controller
     }
 
     /**
+     * Signed proof that this employee was identified by PIN or login. The
+     * cashier keeps it with the shift, so a shift that is uploaded later
+     * (after another user signed in) is still recorded for its owner.
+     */
+    protected function cashierProof($user)
+    {
+        return hash_hmac('sha256', 'cashier|'.$user->business_id.'|'.$user->id, config('app.key'));
+    }
+
+    /**
+     * The employee who owns the shift being uploaded. Older cashier versions
+     * do not send cashier_user_id; for them it is the signed in user.
+     */
+    protected function cashierUser($request)
+    {
+        $user = \Auth::user();
+        $cashier_id = $request->input('cashier_user_id');
+        if (empty($cashier_id) || $cashier_id == $user->id) {
+            return $user;
+        }
+
+        $cashier = \App\User::where('business_id', $user->business_id)->find($cashier_id);
+        if (empty($cashier) || ! hash_equals($this->cashierProof($cashier), (string) $request->input('cashier_proof'))) {
+            \Log::warning('Cashier proof rejected for user '.$cashier_id.', recorded for '.$user->id);
+
+            return $user;
+        }
+
+        return $cashier;
+    }
+
+    /**
      * Retrieves current passport client from request
      */
     public function getClient()

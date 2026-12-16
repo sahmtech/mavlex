@@ -95,7 +95,7 @@ class PackagesController extends Controller
 
 
         try {
-            $input = $request->only(['name', 'description', 'location_count', 'user_count', 'product_count', 'invoice_count', 'interval', 'interval_count', 'trial_days', 'price', 'sort_order', 'is_active', 'mark_package_as_popular', 'custom_permissions', 'is_private', 'is_one_time', 'enable_custom_link', 'custom_link',
+            $input = $request->only(['name', 'description', 'location_count', 'user_count', 'cashier_device_count', 'product_count', 'invoice_count', 'interval', 'interval_count', 'trial_days', 'price', 'sort_order', 'is_active', 'mark_package_as_popular', 'custom_permissions', 'is_private', 'is_one_time', 'enable_custom_link', 'custom_link',
                 'custom_link_text', 'businesses' ]);
             $currency = System::getCurrency();
 
@@ -173,7 +173,7 @@ class PackagesController extends Controller
         }
 
         try {
-            $packages_details = $request->only(['name', 'id', 'description', 'location_count', 'user_count', 'product_count', 'invoice_count', 'interval', 'interval_count', 'trial_days', 'price', 'sort_order', 'is_active', 'mark_package_as_popular', 'custom_permissions', 'is_private', 'is_one_time', 'enable_custom_link', 'custom_link', 'custom_link_text', 'businesses']);
+            $packages_details = $request->only(['name', 'id', 'description', 'location_count', 'user_count', 'cashier_device_count', 'product_count', 'invoice_count', 'interval', 'interval_count', 'trial_days', 'price', 'sort_order', 'is_active', 'mark_package_as_popular', 'custom_permissions', 'is_private', 'is_one_time', 'enable_custom_link', 'custom_link', 'custom_link_text', 'businesses']);
 
             $packages_details['is_active'] = empty($packages_details['is_active']) ? 0 : 1;
             $packages_details['mark_package_as_popular'] = empty($packages_details['mark_package_as_popular']) ? 0 : 1;
@@ -196,6 +196,7 @@ class PackagesController extends Controller
                 $package_details = [
                     'location_count' => $package->location_count,
                     'user_count' => $package->user_count,
+                    'cashier_device_count' => (int) $package->cashier_device_count,
                     'product_count' => $package->product_count,
                     'invoice_count' => $package->invoice_count,
                     'name' => $package->name,

@@ -282,6 +282,7 @@ Route::middleware(['setData', 'auth', 'SetSessionData', 'language', 'timezone', 
 
     Route::resource('roles', RoleController::class);
 
+    Route::post('/users/check-staff-pin', [ManageUserController::class, 'checkStaffPinUnique']);
     Route::resource('users', ManageUserController::class);
 
     Route::resource('group-taxes', GroupTaxController::class);
@@ -352,6 +353,11 @@ Route::middleware(['setData', 'auth', 'SetSessionData', 'language', 'timezone', 
     //Business Locations...
     Route::post('business-location/check-location-id', [BusinessLocationController::class, 'checkLocationId']);
     Route::resource('business-location', BusinessLocationController::class);
+
+    //Cashier devices (tab of the business locations page)
+    Route::post('cashier-devices/{id}/toggle', [\App\Http\Controllers\CashierDeviceController::class, 'toggle'])->name('cashier-devices.toggle');
+    Route::post('cashier-devices/{id}/unlink', [\App\Http\Controllers\CashierDeviceController::class, 'unlink'])->name('cashier-devices.unlink');
+    Route::resource('cashier-devices', \App\Http\Controllers\CashierDeviceController::class)->only('index', 'store', 'update', 'destroy')->parameters(['cashier-devices' => 'id']);
 
     //Invoice layouts..
     Route::resource('invoice-layouts', InvoiceLayoutController::class);

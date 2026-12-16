@@ -89,6 +89,10 @@
 
 							@lang('superadmin::lang.users')
 							<br/>
+							@if ($package->cashier_device_count > 0)
+							    {{ $package->cashier_device_count }} @lang('cashier_devices.title')
+							    <br />
+							@endif
 						
 							@if ($package->product_count == 0)
 								@lang('superadmin::lang.unlimited')
@@ -241,6 +245,10 @@
 
                                             @lang('superadmin::lang.users')
                                             <br />
+                                            @if ($package->cashier_device_count > 0)
+                                                {{ $package->cashier_device_count }} @lang('cashier_devices.title')
+                                                <br />
+                                            @endif
 
                                             @if ($package->product_count == 0)
                                                 @lang('superadmin::lang.unlimited')

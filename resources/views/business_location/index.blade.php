@@ -16,6 +16,12 @@
 
 <!-- Main content -->
 <section class="content">
+    <ul class="nav nav-tabs">
+        <li class="active"><a href="#business_locations" data-toggle="tab">@lang('business.business_locations')</a></li>
+        <li><a href="#cashier_devices" data-toggle="tab">@lang('cashier_devices.title')</a></li>
+    </ul>
+    <div class="tab-content">
+    <div class="tab-pane active" id="business_locations">
     @component('components.widget', ['class' => 'box-primary', 'title' => __( 'business.all_your_business_locations' )])
         @slot('tool')
             <div class="box-tools">
@@ -54,6 +60,11 @@
             </table>
         </div>
     @endcomponent
+    </div>
+    <div class="tab-pane" id="cashier_devices">
+        @include('cashier_device.partials.tab')
+    </div>
+    </div>
 
     <div class="modal fade location_add_modal" tabindex="-1" role="dialog" 
     	aria-labelledby="gridSystemModalLabel">
@@ -65,4 +76,8 @@
 </section>
 <!-- /.content -->
 
+@endsection
+
+@section('javascript')
+    @include('cashier_device.partials.script')
 @endsection

@@ -8,6 +8,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
 use Modules\Connector\Notifications\NewPassword;
 use Modules\Connector\Transformers\CommonResource;
 
@@ -220,6 +221,8 @@ class UserController extends ApiController
     {
         $user = Auth::user();
         $user->is_admin = $this->commonUtil->is_admin($user);
+        $user->cashier_proof = $this->cashierProof($user);
+        $user->manager_pin_enabled = $this->commonUtil->isManagerPinEnabled($user->business_id);
 
         if (! $user->is_admin) {
             $user->all_permissions = $user->getAllPermissions()->pluck('name');
@@ -377,6 +380,11 @@ class UserController extends ApiController
             'user_type' => 'required',
         ]);
 
+        if (! empty($request->input('is_enable_service_staff_pin'))
+            && $this->commonUtil->isStaffPinUsed(Auth::user()->business_id, $request->input('service_staff_pin'))) {
+            return $this->otherExceptions(__('lang_v1.staff_pin_already_used'));
+        }
+
         try {
             $user = $this->commonUtil->createUser($request);
 
@@ -469,5 +477,130 @@ class UserController extends ApiController
         } else {
             return $this->otherExceptions($output['msg']);
         }
+    }
+
+    /**
+     * Check a manager PIN so the cashier can allow a protected action
+     * (deleting a table order). The PIN is the "service staff PIN" set on
+     * the user in the dashboard; it is accepted only when its owner is an
+     * Admin of the same business and the PIN is enabled for that user.
+     *
+     * Used only by the cashier app. Nothing else reads this endpoint.
+     *
+     * @bodyParam pin string required The manager PIN
+     *
+     * @response {"success":1,"approver_id":1,"approver_name":"Admin"}
+     * @response 422 {"success":0,"msg":"رمز المدير غير صحيح"}
+     */
+    public function verifyManagerPin(Request $request)
+    {
+        $user = Auth::user();
+        $business_id = $user->business_id;
+
+        // Five wrong tries per minute per cashier user. A 422 is returned
+        // instead of 429 so the cashier shows the message at once.
+        $limiterKey = 'manager-pin:'.$user->id;
+        if (RateLimiter::tooManyAttempts($limiterKey, 5)) {
+            $seconds = RateLimiter::availableIn($limiterKey);
+
+            return response()->json([
+                'success' => 0,
+                'msg' => 'محاولات كثيرة، حاول مرة أخرى بعد '.$seconds.' ثانية',
+            ], 422);
+        }
+
+        $pin = trim((string) $request->input('pin', ''));
+        $approver = null;
+        if ($pin !== '') {
+            $approver = User::where('business_id', $business_id)
+                ->where('status', 'active')
+                ->where('is_enable_service_staff_pin', 1)
+                ->where('service_staff_pin', $pin)
+                ->get()
+                ->first(function ($candidate) use ($business_id) {
+                    return $this->commonUtil->is_admin($candidate, $business_id);
+                });
+        }
+
+        if (empty($approver)) {
+            RateLimiter::hit($limiterKey, 60);
+
+            return response()->json([
+                'success' => 0,
+                'msg' => 'رمز المدير غير صحيح',
+            ], 422);
+        }
+
+        RateLimiter::clear($limiterKey);
+
+        return $this->respond([
+            'success' => 1,
+            'approver_id' => $approver->id,
+            'approver_name' => trim($approver->first_name.' '.$approver->last_name),
+        ]);
+    }
+
+    /**
+     * Identify the employee who starts a shift in the cashier by PIN (the
+     * "service staff PIN" set on the user in the dashboard).
+     *
+     * @bodyParam pin string required
+     * @bodyParam location_id int Location of the cashier device
+     *
+     * @response {"success":1,"user_id":1,"name":"Ali","is_admin":false,"cashier_proof":"..."}
+     * @response 422 {"success":0,"msg":"رمز الموظف غير صحيح"}
+     */
+    public function verifyCashierPin(Request $request)
+    {
+        $device_user = Auth::user();
+        $business_id = $device_user->business_id;
+        $fail = function ($msg) {
+            return response()->json(['success' => 0, 'msg' => $msg], 422);
+        };
+
+        $limiterKey = 'cashier-pin:'.$device_user->id;
+        if (RateLimiter::tooManyAttempts($limiterKey, 5)) {
+            return $fail('محاولات كثيرة، حاول مرة أخرى بعد '.RateLimiter::availableIn($limiterKey).' ثانية');
+        }
+
+        $pin = trim((string) $request->input('pin', ''));
+        $matches = $pin === '' ? collect() : User::where('business_id', $business_id)
+            ->where('status', 'active')
+            ->where('is_enable_service_staff_pin', 1)
+            ->where('service_staff_pin', $pin)
+            ->get();
+
+        if ($matches->isEmpty()) {
+            RateLimiter::hit($limiterKey, 60);
+
+            return $fail('رمز الموظف غير صحيح');
+        }
+
+        // The shift must belong to one known person.
+        if ($matches->count() > 1) {
+            return $fail('هذا الرمز مستخدم لأكثر من موظف، غيّره من لوحة التحكم');
+        }
+
+        $employee = $matches->first();
+        $is_admin = $this->commonUtil->is_admin($employee, $business_id);
+        if (! $is_admin && ! $employee->can('sell.create')) {
+            return $fail('هذا الموظف ليس لديه صلاحية البيع');
+        }
+
+        $locations = $employee->permitted_locations($business_id);
+        $location_id = $request->input('location_id');
+        if (! $is_admin && ! empty($location_id) && $locations != 'all' && ! in_array($location_id, $locations)) {
+            return $fail('هذا الموظف غير مسموح له بالعمل في هذا الفرع');
+        }
+
+        RateLimiter::clear($limiterKey);
+
+        return $this->respond([
+            'success' => 1,
+            'user_id' => $employee->id,
+            'name' => trim($employee->first_name.' '.$employee->last_name),
+            'is_admin' => $is_admin,
+            'cashier_proof' => $this->cashierProof($employee),
+        ]);
     }
 }
