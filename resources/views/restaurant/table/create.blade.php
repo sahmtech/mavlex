@@ -21,6 +21,14 @@
         {!! Form::label('location_id', __('purchase.business_location').':*') !!}
         {!! Form::select('location_id', $business_locations, $default_location, ['class' => 'form-control select2', 'placeholder' => __('messages.please_select'), 'required']); !!}
       </div>
+
+      <div class="form-group">
+        {!! Form::label('area_id', __('restaurant.area').':') !!}
+        <select name="area_id" id="area_id" class="form-control" data-areas-url="{{ action([\App\Http\Controllers\Restaurant\TableAreaController::class, 'index']) }}">
+          <option value="">@lang('restaurant.no_area')</option>
+        </select>
+        <p class="help-block">@lang('restaurant.area_help')</p>
+      </div>
       
       <div class="form-group">
         {!! Form::label('name', __( 'restaurant.table_name' ) . ':*') !!}

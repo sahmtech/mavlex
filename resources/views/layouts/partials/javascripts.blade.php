@@ -125,6 +125,9 @@
     {!! $__system_settings['additional_js'] !!}
 @endif
 @yield('javascript')
+@auth
+    <script src="{{ asset('js/support-live.js') }}?v={{ @filemtime(public_path('js/support-live.js')) }}"></script>
+@endauth
 
 @if (Module::has('Essentials'))
     @includeIf('essentials::layouts.partials.footer_part')

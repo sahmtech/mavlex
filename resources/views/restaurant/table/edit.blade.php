@@ -10,6 +10,14 @@
 
     <div class="modal-body">
       <div class="form-group">
+        {!! Form::label('area_id', __('restaurant.area').':') !!}
+        {!! Form::select('area_id', $areas, $table->area_id, ['class' => 'form-control', 'placeholder' => __('restaurant.no_area')]); !!}
+        @if (count($areas) == 0)
+          <p class="help-block">@lang('restaurant.area_help')</p>
+        @endif
+      </div>
+
+      <div class="form-group">
         {!! Form::label('name', __( 'restaurant.table_name' ) . ':*') !!}
           {!! Form::text('name', $table->name, ['class' => 'form-control', 'required', 'placeholder' => __( 'brand.brand_name' )]); !!}
       </div>

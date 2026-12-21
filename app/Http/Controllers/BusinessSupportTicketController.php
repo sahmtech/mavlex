@@ -3,21 +3,19 @@
 namespace App\Http\Controllers;
 
 use App\BusinessLocation;
+use App\Services\SocketService;
+use App\Services\SupportTicketService;
+use App\SupportAgent;
 use App\SupportDepartment;
-use App\SupportDepartmentUser;
 use App\SupportTicket;
 use App\SupportTicketAttachment;
-use App\SupportTicketMessage;
 use App\Utils\ModuleUtil;
-use App\Utils\SupportTicketNotifier;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 
 class BusinessSupportTicketController extends Controller
 {
-    public function __construct(protected ModuleUtil $moduleUtil, protected SupportTicketNotifier $notifier)
+    public function __construct(protected ModuleUtil $moduleUtil, protected SupportTicketService $service)
     {
     }
 
@@ -39,12 +37,13 @@ class BusinessSupportTicketController extends Controller
                         });
                 });
             })
-            ->latest('id')
+            ->orderByRaw('COALESCE(last_reply_at, created_at) DESC')->orderByDesc('id')
             ->paginate(25)
             ->withQueryString();
 
         return view('support_tickets.index', [
             'tickets' => $tickets,
+            'unread' => $this->service->unread(auth()->user(), $businessId),
             'q' => $request->input('q'),
         ]);
     }
@@ -73,50 +72,40 @@ class BusinessSupportTicketController extends Controller
             'department_id' => ['nullable', 'integer', Rule::exists('support_departments', 'id')->where('is_active', 1)],
             'priority' => 'required|in:low,medium,high',
             'subject' => 'required|string|max:190',
-            'message' => 'required|string|max:10000',
-            'attachments' => 'nullable|array|max:3',
-            'attachments.*' => 'file|max:5120',
-        ]);
+        ] + SupportTicketService::messageRules());
 
-        $locationId = $this->locationForBusiness($data['location_id'] ?? null, $businessId);
-        $assignedTo = $this->assigneeForDepartment($data['department_id'] ?? null);
-
-        $ticket = DB::transaction(function () use ($data, $businessId, $locationId, $assignedTo, $request) {
-            $ticket = SupportTicket::create([
-                'ticket_no' => 'TMP-'.uniqid(),
-                'business_id' => $businessId,
-                'location_id' => $locationId,
-                'department_id' => $data['department_id'] ?? null,
-                'assigned_to' => $assignedTo,
-                'created_by' => auth()->id(),
-                'subject' => $data['subject'],
-                'priority' => $data['priority'],
-                'status' => 'open',
-            ]);
-            $ticket->ticket_no = SupportTicket::numberFor($ticket->id);
-            $ticket->save();
-
-            $message = $ticket->messages()->create([
-                'user_id' => auth()->id(),
-                'body' => $data['message'],
-                'is_note' => 0,
-            ]);
-            $this->storeAttachments($message, $request);
-
-            return $ticket;
-        });
-
-        $this->notifier->send($ticket, 'created', $data['message']);
+        $ticket = $this->service->open(auth()->user(), $businessId, $data, $request->file('attachments', []));
 
         return redirect()
             ->route('support.show', $ticket->id)
             ->with('status', ['success' => 1, 'msg' => __('support_tickets.created')]);
     }
 
-    public function show($id)
+    public function show(Request $request, $id)
     {
-        return view('support_tickets.show', [
-            'ticket' => $this->findTicket($id),
+        $ticket = $this->findTicket($id);
+        // A page open in the background has not been read yet
+        if (! $request->ajax() || $request->boolean('seen')) {
+            $this->service->markRead($ticket, auth()->user());
+        }
+        if ($request->ajax()) {
+            return response()->json($this->service->pageUpdate($ticket, (int) $request->input('after_id'), false));
+        }
+
+        return view('support_tickets.show', ['ticket' => $ticket]);
+    }
+
+    /** Numbers of the header, and the connection to the socket, for the client and for the support team */
+    public function live(SocketService $socket)
+    {
+        $user = auth()->user();
+        $team = SupportAgent::allows($user);
+
+        return response()->json([
+            'team' => $team,
+            'unread' => $this->service->unread($user, $this->businessId())->sum(),
+            'awaiting' => $team ? $this->service->awaitingSupport() : 0,
+            'socket' => $socket->enabled() ? ['url' => config('socket.public_url')] + $socket->token($user) : null,
         ]);
     }
 
@@ -127,26 +116,25 @@ class BusinessSupportTicketController extends Controller
         }
 
         $ticket = $this->findTicket($id);
-        $data = $request->validate([
-            'message' => 'required|string|max:10000',
-            'attachments' => 'nullable|array|max:5',
-            'attachments.*' => 'file|max:5120',
-        ]);
+        $this->keepChosenFiles($request);
+        $data = $request->validate(['uuid' => 'nullable|uuid'] + SupportTicketService::messageRules());
+        $this->service->reply($ticket, auth()->user(), $data, $request->file('attachments', []));
 
-        DB::transaction(function () use ($ticket, $data, $request) {
-            $message = $ticket->messages()->create([
-                'user_id' => auth()->id(),
-                'body' => $data['message'],
-                'is_note' => 0,
-            ]);
-            $this->storeAttachments($message, $request);
-            $ticket->last_reply_at = now();
-            $ticket->save();
-        });
-
-        $this->notifier->send($ticket, 'replied', $data['message']);
+        if ($request->ajax()) {
+            return response()->json($this->service->pageUpdate($this->findTicket($id), (int) $request->input('after_id'), false));
+        }
 
         return back()->with('status', ['success' => 1, 'msg' => __('support_tickets.replied')]);
+    }
+
+    public function close(Request $request, $id)
+    {
+        if ($denied = $this->demoDenied()) {
+            return $denied;
+        }
+        $this->service->closeByClient($this->findTicket($id), auth()->user());
+
+        return back()->with('status', ['success' => 1, 'msg' => __('support_tickets.closed_done')]);
     }
 
     public function download($id)
@@ -154,9 +142,8 @@ class BusinessSupportTicketController extends Controller
         $attachment = SupportTicketAttachment::with('message.ticket')->findOrFail($id);
         $ticket = optional($attachment->message)->ticket;
         abort_unless($ticket && (int) $ticket->business_id === $this->businessId(), 404);
-        abort_unless(Storage::disk('local')->exists($attachment->path), 404);
 
-        return Storage::disk('local')->download($attachment->path, $attachment->original_name);
+        return $attachment->download();
     }
 
     private function findTicket($id): SupportTicket
@@ -186,28 +173,6 @@ class BusinessSupportTicketController extends Controller
         return ! empty($notAllowed) ? $notAllowed : null;
     }
 
-    private function locationForBusiness($locationId, int $businessId): ?int
-    {
-        if (empty($locationId)) {
-            return null;
-        }
-
-        $location = BusinessLocation::where('business_id', $businessId)->find($locationId);
-
-        return $location ? $location->id : null;
-    }
-
-    private function assigneeForDepartment($departmentId): ?int
-    {
-        if (empty($departmentId)) {
-            return null;
-        }
-
-        $row = SupportDepartmentUser::where('department_id', $departmentId)->first();
-
-        return $row ? $row->user_id : null;
-    }
-
     private function keepChosenFiles(Request $request): void
     {
         $files = [];
@@ -217,19 +182,5 @@ class BusinessSupportTicketController extends Controller
             }
         }
         $request->files->set('attachments', $files);
-    }
-
-    private function storeAttachments(SupportTicketMessage $message, Request $request): void
-    {
-        foreach ($request->file('attachments', []) as $file) {
-            if (! $file) {
-                continue;
-            }
-            $path = $file->store('support-tickets/'.$message->ticket_id, 'local');
-            $message->attachments()->create([
-                'original_name' => $file->getClientOriginalName(),
-                'path' => $path,
-            ]);
-        }
     }
 }

@@ -255,7 +255,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register()
     {
-        //
+        // One queue of live events per request
+        $this->app->singleton(\App\Services\SocketService::class);
     }
 
     /**

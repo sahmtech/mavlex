@@ -182,6 +182,26 @@ class DataController extends Controller
             );
         }
 
+        if (! auth()->user()->can('superadmin') && \App\SupportAgent::allows(auth()->user())) {
+            Menu::instance('admin-sidebar-menu')->url(
+                route('superadmin.support-tickets'),
+                __('support_tickets.title'),
+                ['icon' => '<svg aria-hidden="true" class="tw-size-5 tw-shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0"/><path d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"/><path d="M15 15l3.35 3.35M9 15l-3.35 3.35M5.65 5.65l3.35 3.35M18.35 5.65l-3.35 3.35"/></svg>', 'active' => request()->segment(2) == 'support-tickets']
+            )->order(1);
+        }
+
+        // The academy, for the superadmin and the support team
+        if (\App\SupportAgent::allows(auth()->user())) {
+            Menu::instance('admin-sidebar-menu')->dropdown(
+                __('academy.title'),
+                function ($sub) {
+                    $sub->url(route('academy.sections'), __('academy.sections'), ['icon' => '', 'active' => request()->segment(1) == 'academy' && request()->segment(2) == 'sections']);
+                    $sub->url(route('academy.videos'), __('academy.videos'), ['icon' => '', 'active' => request()->segment(1) == 'academy' && request()->segment(2) == 'videos']);
+                },
+                ['icon' => '<svg aria-hidden="true" class="tw-size-5 tw-shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M22 9l-10 -4l-10 4l10 4l10 -4v6"/><path d="M6 10.6v5.4a6 3 0 0 0 12 0v-5.4"/></svg>', 'active' => request()->segment(1) == 'academy']
+            )->order(2);
+        }
+
         if (auth()->user()->can('superadmin.access_package_subscriptions') && auth()->user()->can('business_settings.access')) {
             $menu = Menu::instance('admin-sidebar-menu');
             $menu->whereTitle(__('business.settings'), function ($sub) {

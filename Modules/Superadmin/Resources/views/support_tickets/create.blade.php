@@ -2,7 +2,9 @@
 @section('title', __('support_tickets.create'))
 
 @section('content')
-    @include('superadmin::layouts.nav')
+    @can('superadmin')
+        @include('superadmin::layouts.nav')
+    @endcan
 
     <section class="content-header">
         <h1 class="tw-text-xl md:tw-text-3xl tw-font-bold tw-text-black">@lang('support_tickets.create')</h1>

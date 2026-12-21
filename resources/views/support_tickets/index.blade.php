@@ -18,6 +18,7 @@
                 <a href="{{ route('support.create') }}" class="btn btn-primary">@lang('support_tickets.create')</a>
             </div>
 
+            <div id="support-list">
             <div class="table-responsive">
                 <table class="table table-bordered">
                     <thead>
@@ -37,7 +38,11 @@
                             <tr>
                                 <td>{{ $ticket->ticket_no }}</td>
                                 <td>{{ trim(($ticket->creator->first_name ?? '').' '.($ticket->creator->last_name ?? '')) ?: ($ticket->creator->username ?? __('support_tickets.none')) }}</td>
-                                <td>{{ $ticket->subject }}</td>
+                                <td>{{ $ticket->subject }}
+                                    @if ($unread->get($ticket->id))
+                                        <span class="label label-danger">@lang('support_tickets.new_replies', ['count' => $unread->get($ticket->id)])</span>
+                                    @endif
+                                </td>
                                 <td>{{ $ticket->department->name ?? __('support_tickets.unassigned') }}</td>
                                 <td><span class="label {{ $ticket->status === 'open' ? 'label-success' : ($ticket->status === 'closed' ? 'label-default' : 'label-warning') }}">@lang('support_tickets.statuses.'.$ticket->status)</span></td>
                                 <td><span class="label {{ $ticket->priority === 'high' ? 'label-danger' : ($ticket->priority === 'medium' ? 'label-warning' : 'label-default') }}">@lang('support_tickets.priorities.'.$ticket->priority)</span></td>
@@ -51,6 +56,7 @@
                 </table>
             </div>
             {{ $tickets->links() }}
+            </div>
         </div>
     </section>
 @endsection

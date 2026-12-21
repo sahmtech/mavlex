@@ -111,6 +111,10 @@ Route::middleware(['setData'])->group(function () {
         ->name('confirm_payment');
 });
 
+// The academy player, opened by the apps with a signed address that lasts a few hours
+Route::get('/academy/player/{id}', [\App\Http\Controllers\AcademyController::class, 'player'])
+    ->name('academy.player')->middleware('signed')->whereNumber('id');
+
 //Routes for authenticated users only
 Route::middleware(['setData', 'auth', 'SetSessionData', 'language', 'timezone', 'AdminSidebarMenu', 'CheckUserLogin', 'twoFactor'])->group(function () {
     Route::get('pos/payment/{id}', [SellPosController::class, 'edit'])->name('edit-pos-payment');
@@ -138,8 +142,24 @@ Route::middleware(['setData', 'auth', 'SetSessionData', 'language', 'timezone', 
     Route::get('/support/create', [BusinessSupportTicketController::class, 'create'])->name('support.create');
     Route::post('/support', [BusinessSupportTicketController::class, 'store'])->name('support.store');
     Route::get('/support/attachments/{id}', [BusinessSupportTicketController::class, 'download'])->name('support.attachment');
-    Route::get('/support/{id}', [BusinessSupportTicketController::class, 'show'])->name('support.show');
+    Route::get('/support/live', [BusinessSupportTicketController::class, 'live'])->name('support.live');
+    Route::get('/support/{id}', [BusinessSupportTicketController::class, 'show'])->name('support.show')->whereNumber('id');
     Route::post('/support/{id}/reply', [BusinessSupportTicketController::class, 'reply'])->name('support.reply');
+    Route::post('/support/{id}/close', [BusinessSupportTicketController::class, 'close'])->name('support.close')->whereNumber('id');
+
+    // The academy: written by the superadmin and the support team, shown in the cashier
+    Route::middleware('supportAgent')->prefix('academy')->controller(\App\Http\Controllers\AcademyController::class)->group(function () {
+        Route::get('/sections', 'sections')->name('academy.sections');
+        Route::post('/sections', 'storeSection')->name('academy.sections.store');
+        Route::post('/sections/{id}', 'updateSection')->name('academy.sections.update')->whereNumber('id');
+        Route::post('/sections/{id}/delete', 'destroySection')->name('academy.sections.destroy')->whereNumber('id');
+        Route::get('/videos', 'videos')->name('academy.videos');
+        Route::get('/videos/create', 'createVideo')->name('academy.videos.create');
+        Route::post('/videos', 'storeVideo')->name('academy.videos.store');
+        Route::get('/videos/{id}/edit', 'editVideo')->name('academy.videos.edit')->whereNumber('id');
+        Route::post('/videos/{id}', 'updateVideo')->name('academy.videos.update')->whereNumber('id');
+        Route::post('/videos/{id}/delete', 'destroyVideo')->name('academy.videos.destroy')->whereNumber('id');
+    });
 
     Route::post('/test-email', [BusinessController::class, 'testEmailConfiguration']);
     Route::post('/test-sms', [BusinessController::class, 'testSmsConfiguration']);
@@ -508,6 +528,7 @@ Route::middleware(['setData', 'auth', 'SetSessionData', 'language', 'timezone', 
     //Restaurant module
     Route::prefix('modules')->group(function () {
         Route::resource('tables', Restaurant\TableController::class);
+        Route::resource('table-areas', Restaurant\TableAreaController::class)->except(['show']);
         Route::resource('modifiers', Restaurant\ModifierSetsController::class);
 
         //Map modifier to products
@@ -516,6 +537,8 @@ Route::middleware(['setData', 'auth', 'SetSessionData', 'language', 'timezone', 
         Route::get('/product-modifiers/product-row/{product_id}', [Restaurant\ProductModifierSetController::class, 'product_row']);
 
         Route::get('/add-selected-modifiers', [Restaurant\ProductModifierSetController::class, 'add_selected_modifiers']);
+
+        Route::resource('table-orders', Restaurant\TableOrderController::class)->only(['index', 'show']);
 
         Route::get('/kitchen', [Restaurant\KitchenController::class, 'index']);
         Route::get('/kitchen/mark-as-cooked/{id}', [Restaurant\KitchenController::class, 'markAsCooked']);

@@ -18,6 +18,8 @@ class Kernel extends ConsoleKernel
         $env = config('app.env');
         $email = config('mail.username');
 
+        $schedule->command('support:close-resolved')->hourly()->withoutOverlapping();
+
         if ($env === 'live') {
             //Scheduling backup, specify the time when the backup will get cleaned & time when it will run.
             

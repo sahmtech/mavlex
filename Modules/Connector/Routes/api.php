@@ -32,6 +32,35 @@ Route::middleware('auth:api', 'timezone', \App\Http\Middleware\CheckCashierDevic
 
     Route::resource('table', Modules\Connector\Http\Controllers\Api\TableController::class)->only('index', 'show');
 
+    Route::get('socket-token', [Modules\Connector\Http\Controllers\Api\SocketController::class, 'token']);
+
+    Route::get('academy', [Modules\Connector\Http\Controllers\Api\AcademyController::class, 'index']);
+
+    Route::prefix('support')->controller(Modules\Connector\Http\Controllers\Api\SupportTicketController::class)->group(function () {
+        Route::get('departments', 'departments');
+        Route::get('unread', 'unread');
+        Route::get('tickets', 'index');
+        Route::post('tickets', 'store');
+        Route::get('tickets/{id}', 'show')->whereNumber('id');
+        Route::post('tickets/{id}/messages', 'reply')->whereNumber('id');
+        Route::post('tickets/{id}/read', 'read')->whereNumber('id');
+        Route::post('tickets/{id}/close', 'close')->whereNumber('id');
+        Route::get('attachments/{id}', 'download')->whereNumber('id');
+    });
+
+    Route::prefix('table-orders')->controller(Modules\Connector\Http\Controllers\Api\TableOrderController::class)->group(function () {
+        Route::get('/', 'index');
+        Route::post('/', 'store');
+        Route::get('{id}', 'show')->whereNumber('id');
+        Route::post('{id}/lines', 'addLines')->whereNumber('id');
+        Route::delete('{id}/lines/{line}', 'removeLine')->whereNumber('id')->whereUuid('line');
+        Route::post('{id}/take', 'take')->whereNumber('id');
+        Route::post('{id}/checkout', 'startCheckout')->whereNumber('id');
+        Route::delete('{id}/checkout', 'stopCheckout')->whereNumber('id');
+        Route::post('{id}/close', 'close')->whereNumber('id');
+        Route::post('{id}/cancel', 'cancel')->whereNumber('id');
+    });
+
     Route::get('user/loggedin', [Modules\Connector\Http\Controllers\Api\UserController::class, 'loggedin']);
     Route::post('verify-manager-pin', [Modules\Connector\Http\Controllers\Api\UserController::class, 'verifyManagerPin']);
     Route::post('verify-cashier-pin', [Modules\Connector\Http\Controllers\Api\UserController::class, 'verifyCashierPin']);

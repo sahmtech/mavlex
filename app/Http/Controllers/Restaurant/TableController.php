@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Restaurant;
 
 use App\BusinessLocation;
 use App\Restaurant\ResTable;
+use App\Restaurant\ResTableArea;
 use Datatables;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -27,10 +28,23 @@ class TableController extends Controller
 
             $tables = ResTable::where('res_tables.business_id', $business_id)
                         ->join('business_locations AS BL', 'res_tables.location_id', '=', 'BL.id')
+                        ->leftJoin('res_table_areas AS TA', function ($join) {
+                            $join->on('res_tables.area_id', '=', 'TA.id')->whereNull('TA.deleted_at');
+                        })
                         ->select(['res_tables.name as name', 'BL.name as location',
+                            'TA.name_ar as area_ar', 'TA.name_en as area_en',
                             'res_tables.description', 'res_tables.id', ]);
 
             return Datatables::of($tables)
+                ->addColumn('area', function ($row) {
+                    $name = app()->getLocale() == 'ar' || empty($row->area_en) ? $row->area_ar : $row->area_en;
+
+                    return e($name ?? '');
+                })
+                ->filterColumn('area', fn ($q, $k) => $q->where(fn ($w) => $w->where('TA.name_ar', 'like', "%{$k}%")->orWhere('TA.name_en', 'like', "%{$k}%")))
+                ->orderColumn('area', 'TA.name_ar $1')
+                ->removeColumn('area_ar')
+                ->removeColumn('area_en')
                 ->addColumn(
                     'action',
                     '@role("Admin#'.$business_id.'")
@@ -82,6 +96,11 @@ class TableController extends Controller
         try {
             $input = $request->only(['name', 'description', 'location_id']);
             $business_id = $request->session()->get('user.business_id');
+            $area = $this->areaFor($request, $business_id, $input['location_id'] ?? null);
+            if (is_string($area)) {
+                return ['success' => false, 'msg' => $area];
+            }
+            $input['area_id'] = $area;
             $input['business_id'] = $business_id;
             $input['created_by'] = $request->session()->get('user.id');
 
@@ -128,10 +147,11 @@ class TableController extends Controller
 
         if (request()->ajax()) {
             $business_id = request()->session()->get('user.business_id');
-            $table = ResTable::where('business_id', $business_id)->find($id);
+            $table = ResTable::where('business_id', $business_id)->findOrFail($id);
+            $areas = ResTableArea::forDropdown($business_id, $table->location_id);
 
             return view('restaurant.table.edit')
-                ->with(compact('table'));
+                ->with(compact('table', 'areas'));
         }
     }
 
@@ -153,6 +173,11 @@ class TableController extends Controller
                 $business_id = $request->session()->get('user.business_id');
 
                 $table = ResTable::where('business_id', $business_id)->findOrFail($id);
+                $area = $this->areaFor($request, $business_id, $table->location_id);
+                if (is_string($area)) {
+                    return ['success' => false, 'msg' => $area];
+                }
+                $table->area_id = $area;
                 $table->name = $input['name'];
                 $table->description = $input['description'];
                 $table->save();
@@ -203,5 +228,21 @@ class TableController extends Controller
 
             return $output;
         }
+    }
+
+    /**
+     * The place chosen for a table: it must be of the same branch, and is required when the branch has places.
+     * Returns the id (or null), or the message of the error.
+     */
+    private function areaFor(Request $request, $business_id, $location_id)
+    {
+        $areas = ResTableArea::where('business_id', $business_id)->where('location_id', $location_id);
+        $area_id = $request->input('area_id');
+
+        if (empty($area_id)) {
+            return (clone $areas)->exists() ? __('restaurant.choose_area') : null;
+        }
+
+        return (clone $areas)->whereKey($area_id)->exists() ? (int) $area_id : __('restaurant.area_not_in_branch');
     }
 }

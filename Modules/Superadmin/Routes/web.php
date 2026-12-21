@@ -7,6 +7,18 @@
 Route::get('/pricing', [Modules\Superadmin\Http\Controllers\PricingController::class, 'index'])->name('pricing');
 Route::get('/package-duration-update', [Modules\Superadmin\Http\Controllers\PricingController::class, 'package_duration_update'])->name('package_duration_update');
 
+// The conversations are open to the support team too; the rest of these pages to the superadmin only
+Route::middleware('web', 'auth', 'language', 'AdminSidebarMenu', 'supportAgent')->prefix('superadmin')->group(function () {
+    Route::get('/support-tickets', [Modules\Superadmin\Http\Controllers\SupportTicketController::class, 'index'])->name('superadmin.support-tickets');
+    Route::get('/support-tickets/create', [Modules\Superadmin\Http\Controllers\SupportTicketController::class, 'create'])->name('superadmin.support-tickets.create');
+    Route::post('/support-tickets', [Modules\Superadmin\Http\Controllers\SupportTicketController::class, 'store'])->name('superadmin.support-tickets.store');
+    Route::get('/support-tickets/attachments/{id}', [Modules\Superadmin\Http\Controllers\SupportTicketController::class, 'download'])->name('superadmin.support-tickets.attachment')->whereNumber('id');
+    Route::get('/support-tickets/{id}', [Modules\Superadmin\Http\Controllers\SupportTicketController::class, 'show'])->name('superadmin.support-tickets.show')->whereNumber('id');
+    Route::post('/support-tickets/{id}/reply', [Modules\Superadmin\Http\Controllers\SupportTicketController::class, 'reply'])->name('superadmin.support-tickets.reply')->whereNumber('id');
+    Route::post('/support-tickets/{id}/status', [Modules\Superadmin\Http\Controllers\SupportTicketController::class, 'updateStatus'])->name('superadmin.support-tickets.status')->whereNumber('id');
+    Route::post('/support-tickets/{id}/department', [Modules\Superadmin\Http\Controllers\SupportTicketController::class, 'updateTicketDepartment'])->name('superadmin.support-tickets.department')->whereNumber('id');
+});
+
 Route::middleware('web', 'auth', 'language', 'AdminSidebarMenu', 'superadmin')->prefix('superadmin')->group(function () {
     Route::get('/install', [Modules\Superadmin\Http\Controllers\InstallController::class, 'index']);
     Route::post('/install', [Modules\Superadmin\Http\Controllers\InstallController::class, 'install']);
@@ -33,20 +45,13 @@ Route::middleware('web', 'auth', 'language', 'AdminSidebarMenu', 'superadmin')->
     
     Route::get('/settings', [Modules\Superadmin\Http\Controllers\SuperadminSettingsController::class, 'edit']);
     Route::put('/settings', [Modules\Superadmin\Http\Controllers\SuperadminSettingsController::class, 'update']);
-    Route::get('/support-tickets', [Modules\Superadmin\Http\Controllers\SupportTicketController::class, 'index'])->name('superadmin.support-tickets');
-    Route::get('/support-tickets/create', [Modules\Superadmin\Http\Controllers\SupportTicketController::class, 'create'])->name('superadmin.support-tickets.create');
-    Route::post('/support-tickets', [Modules\Superadmin\Http\Controllers\SupportTicketController::class, 'store'])->name('superadmin.support-tickets.store');
     Route::get('/support-tickets/departments', [Modules\Superadmin\Http\Controllers\SupportTicketController::class, 'departments'])->name('superadmin.support-tickets.departments');
     Route::post('/support-tickets/departments', [Modules\Superadmin\Http\Controllers\SupportTicketController::class, 'storeDepartment'])->name('superadmin.support-tickets.departments.store');
     Route::post('/support-tickets/departments/{id}', [Modules\Superadmin\Http\Controllers\SupportTicketController::class, 'updateDepartment'])->name('superadmin.support-tickets.departments.update');
     Route::post('/support-tickets/departments/{id}/delete', [Modules\Superadmin\Http\Controllers\SupportTicketController::class, 'destroyDepartment'])->name('superadmin.support-tickets.departments.destroy');
     Route::get('/support-tickets/assign', [Modules\Superadmin\Http\Controllers\SupportTicketController::class, 'assign'])->name('superadmin.support-tickets.assign');
     Route::post('/support-tickets/assign', [Modules\Superadmin\Http\Controllers\SupportTicketController::class, 'saveAssign'])->name('superadmin.support-tickets.assign.save');
-    Route::get('/support-tickets/attachments/{id}', [Modules\Superadmin\Http\Controllers\SupportTicketController::class, 'download'])->name('superadmin.support-tickets.attachment');
-    Route::get('/support-tickets/{id}', [Modules\Superadmin\Http\Controllers\SupportTicketController::class, 'show'])->name('superadmin.support-tickets.show');
-    Route::post('/support-tickets/{id}/reply', [Modules\Superadmin\Http\Controllers\SupportTicketController::class, 'reply'])->name('superadmin.support-tickets.reply');
-    Route::post('/support-tickets/{id}/status', [Modules\Superadmin\Http\Controllers\SupportTicketController::class, 'updateStatus'])->name('superadmin.support-tickets.status');
-    Route::post('/support-tickets/{id}/department', [Modules\Superadmin\Http\Controllers\SupportTicketController::class, 'updateTicketDepartment'])->name('superadmin.support-tickets.department');
+    Route::post('/support-tickets/agents', [Modules\Superadmin\Http\Controllers\SupportTicketController::class, 'saveAgents'])->name('superadmin.support-tickets.agents.save');
     Route::get('/cashier-devices', [Modules\Superadmin\Http\Controllers\CashierDeviceController::class, 'index'])->name('superadmin.cashier-devices');
     Route::post('/cashier-devices/limit/{business_id}', [Modules\Superadmin\Http\Controllers\CashierDeviceController::class, 'updateLimit'])->name('superadmin.cashier-devices.limit');
     Route::post('/cashier-devices/{id}/block', [Modules\Superadmin\Http\Controllers\CashierDeviceController::class, 'toggleBlock'])->name('superadmin.cashier-devices.block');

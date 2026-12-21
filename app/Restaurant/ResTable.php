@@ -21,4 +21,9 @@ class ResTable extends Model
      * @var array
      */
     protected $guarded = ['id'];
+
+    public function area()
+    {
+        return $this->belongsTo(ResTableArea::class, 'area_id');
+    }
 }

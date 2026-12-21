@@ -1,0 +1,21 @@
+{
+  "name": "mavlex-socket-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Socket.IO server: delivers Laravel events to the cashier, waiter and kitchen apps",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "socket.io": "^4.8.4"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.8.4"
+  }
+}

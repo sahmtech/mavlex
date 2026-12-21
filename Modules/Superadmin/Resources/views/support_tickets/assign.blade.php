@@ -13,6 +13,22 @@
     <section class="content">
         @include('superadmin::support_tickets.partials.tabs', ['active' => 'assign'])
 
+        <div class="tw-bg-white tw-shadow-sm tw-rounded-xl tw-ring-1 tw-ring-gray-200 tw-p-4 sm:tw-p-5" style="margin-bottom: 16px;">
+            <h4>@lang('support_tickets.agents')</h4>
+            <p class="help-block">@lang('support_tickets.agents_help')</p>
+            <form method="POST" action="{{ route('superadmin.support-tickets.agents.save') }}">
+                @csrf
+                <div class="form-group">
+                    <select name="agents[]" class="form-control select2" multiple style="width: 100%;">
+                        @foreach ($candidates as $user)
+                            <option value="{{ $user->id }}" {{ in_array($user->id, $agents) ? 'selected' : '' }}>{{ $user->username }} - {{ trim($user->first_name.' '.$user->last_name) }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <button class="btn btn-primary" type="submit">@lang('support_tickets.save')</button>
+            </form>
+        </div>
+
         <div class="tw-bg-white tw-shadow-sm tw-rounded-xl tw-ring-1 tw-ring-gray-200 tw-p-4 sm:tw-p-5">
             <form method="POST" action="{{ route('superadmin.support-tickets.assign.save') }}">
                 @csrf

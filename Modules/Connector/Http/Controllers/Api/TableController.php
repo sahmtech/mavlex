@@ -42,7 +42,7 @@ class TableController extends ApiController
 
         $business_id = $user->business_id;
 
-        $query = ResTable::where('business_id', $business_id);
+        $query = ResTable::where('business_id', $business_id)->with('area:id,name_ar,name_en');
 
         if (! empty(request()->location_id)) {
             $query->where('location_id', request()->location_id);

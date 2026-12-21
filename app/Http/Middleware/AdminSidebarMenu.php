@@ -323,6 +323,14 @@ class AdminSidebarMenu
                             );
                         }
 
+                        if (in_array('tables', $enabled_modules) && (auth()->user()->can('sell.view') || auth()->user()->can('direct_sell.view'))) {
+                            $sub->url(
+                                action([\App\Http\Controllers\Restaurant\TableOrderController::class, 'index']),
+                                __('table_orders.table_orders'),
+                                ['icon' => '', 'active' => request()->segment(1) == 'modules' && request()->segment(2) == 'table-orders']
+                            );
+                        }
+
                         if (in_array('add_sale', $enabled_modules) && auth()->user()->can('direct_sell.access')) {
                             $sub->url(
                                 action([\App\Http\Controllers\SellController::class, 'create']),

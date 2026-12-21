@@ -10,6 +10,9 @@ class SupportTicket extends Model
 
     protected $casts = [
         'last_reply_at' => 'datetime',
+        'resolved_at' => 'datetime',
+        'awaiting_support' => 'boolean',
+        'context' => 'array',
     ];
 
     public static function numberFor(int $id): string
@@ -45,5 +48,12 @@ class SupportTicket extends Model
     public function messages()
     {
         return $this->hasMany(SupportTicketMessage::class, 'ticket_id');
+    }
+
+    public function lastMessage()
+    {
+        return $this->hasOne(SupportTicketMessage::class, 'ticket_id')->ofMany(['id' => 'max'], function ($query) {
+            $query->where('is_note', 0);
+        });
     }
 }

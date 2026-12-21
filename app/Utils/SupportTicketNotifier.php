@@ -2,9 +2,9 @@
 
 namespace App\Utils;
 
+use App\SupportAgent;
 use App\SupportTicket;
 use App\System;
-use App\User;
 use Illuminate\Support\Facades\Mail;
 
 class SupportTicketNotifier
@@ -68,19 +68,25 @@ class SupportTicketNotifier
         return preg_split('/\s*,\s*/', trim((string) $value), -1, PREG_SPLIT_NO_EMPTY) ?: [];
     }
 
+    /** After the response, so that a slow mail server does not delay the conversation */
     public function send(SupportTicket $ticket, string $event, string $detail): void
+    {
+        app()->terminating(function () use ($ticket, $event, $detail) {
+            $this->sendNow($ticket, $event, $detail);
+        });
+    }
+
+    public function sendNow(SupportTicket $ticket, string $event, string $detail): void
     {
         try {
             $settings = $this->settings();
             $admins = [];
             if ((int) ($settings['support_ticket_notify_superadmins'] ?? 0) === 1) {
-                $admins = User::where('status', 'active')->whereNotNull('email')->get()
-                    ->filter(fn (User $user) => $user->can('superadmin'))
-                    ->pluck('email')
-                    ->all();
+                $admins = SupportAgent::superadmins()->pluck('email')->filter()->all();
             }
 
             $ticket->loadMissing(['creator', 'business.owner', 'location']);
+            $teamEmails = $this->collect($settings, $event, $admins, null, null, null);
             $emails = $this->collect(
                 $settings,
                 $event,
@@ -98,16 +104,18 @@ class SupportTicketNotifier
                 'number' => $ticket->ticket_no,
                 'subject' => $ticket->subject,
             ]);
-            $body = __('support_tickets.mail_body', [
+            // The client cannot open the page of the support team
+            $body = fn (string $route) => __('support_tickets.mail_body', [
                 'number' => $ticket->ticket_no,
                 'subject' => $ticket->subject,
                 'event' => __('support_tickets.events.'.$event),
                 'detail' => $detail,
-                'url' => route('superadmin.support-tickets.show', $ticket->id),
+                'url' => route($route, $ticket->id),
             ]);
 
             foreach ($emails as $email) {
-                Mail::raw($body, function ($message) use ($email, $subject) {
+                $route = in_array($email, $teamEmails) ? 'superadmin.support-tickets.show' : 'support.show';
+                Mail::raw($body($route), function ($message) use ($email, $subject) {
                     $message->to($email)->subject($subject);
                 });
             }

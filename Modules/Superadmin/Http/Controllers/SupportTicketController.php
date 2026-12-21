@@ -4,30 +4,29 @@ namespace Modules\Superadmin\Http\Controllers;
 
 use App\Business;
 use App\BusinessLocation;
+use App\Services\SupportTicketService;
+use App\SupportAgent;
 use App\SupportDepartment;
 use App\SupportDepartmentUser;
 use App\SupportTicket;
 use App\SupportTicketAttachment;
-use App\SupportTicketMessage;
-use App\User;
 use App\Utils\ModuleUtil;
-use App\Utils\SupportTicketNotifier;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 
 class SupportTicketController extends Controller
 {
-    public function __construct(protected ModuleUtil $moduleUtil, protected SupportTicketNotifier $notifier)
+    public function __construct(protected ModuleUtil $moduleUtil, protected SupportTicketService $service)
     {
     }
 
     public function index(Request $request)
     {
-        $this->authorizeSuperadmin();
+        $this->authorizeAgent();
 
+        $status = $request->input('status');
         $tickets = SupportTicket::with(['business', 'assignee', 'department'])
             ->when($request->filled('q'), function ($query) use ($request) {
                 $keyword = $request->input('q');
@@ -39,19 +38,23 @@ class SupportTicketController extends Controller
                         });
                 });
             })
-            ->latest('id')
+            ->when($status === 'awaiting', fn ($query) => $query->where('awaiting_support', 1))
+            ->when(in_array($status, ['open', 'in_progress', 'resolved', 'closed']), fn ($query) => $query->where('status', $status))
+            ->orderByDesc('awaiting_support')
+            ->orderByRaw('COALESCE(last_reply_at, created_at) DESC')->orderByDesc('id')
             ->paginate(25)
             ->withQueryString();
 
         return view('superadmin::support_tickets.index', [
             'tickets' => $tickets,
             'q' => $request->input('q'),
+            'status' => $status,
         ]);
     }
 
     public function create()
     {
-        $this->authorizeSuperadmin();
+        $this->authorizeAgent();
 
         return view('superadmin::support_tickets.create', [
             'businesses' => Business::orderBy('name')->get(['id', 'name']),
@@ -62,7 +65,7 @@ class SupportTicketController extends Controller
 
     public function store(Request $request)
     {
-        $this->authorizeSuperadmin();
+        $this->authorizeAgent();
         if ($denied = $this->demoDenied()) {
             return $denied;
         }
@@ -73,51 +76,23 @@ class SupportTicketController extends Controller
             'department_id' => 'nullable|integer|exists:support_departments,id',
             'priority' => 'required|in:low,medium,high',
             'subject' => 'required|string|max:190',
-            'message' => 'required|string|max:10000',
-            'attachments' => 'nullable|array|max:5',
-            'attachments.*' => 'file|max:5120',
-        ]);
+        ] + SupportTicketService::messageRules());
 
-        $locationId = $this->locationForBusiness($data['location_id'] ?? null, (int) $data['business_id']);
-        $assignedTo = $this->assigneeForDepartment($data['department_id'] ?? null);
-
-        $ticket = DB::transaction(function () use ($data, $locationId, $assignedTo, $request) {
-            $ticket = SupportTicket::create([
-                'ticket_no' => 'TMP-'.uniqid(),
-                'business_id' => $data['business_id'],
-                'location_id' => $locationId,
-                'department_id' => $data['department_id'] ?? null,
-                'assigned_to' => $assignedTo,
-                'created_by' => auth()->id(),
-                'subject' => $data['subject'],
-                'priority' => $data['priority'],
-                'status' => 'open',
-            ]);
-            $ticket->ticket_no = SupportTicket::numberFor($ticket->id);
-            $ticket->save();
-
-            $message = $ticket->messages()->create([
-                'user_id' => auth()->id(),
-                'body' => $data['message'],
-                'is_note' => 0,
-            ]);
-            $this->storeAttachments($message, $request);
-
-            return $ticket;
-        });
-
-        $this->notifier->send($ticket, 'created', $data['message']);
+        $ticket = $this->service->open(auth()->user(), (int) $data['business_id'], $data, $request->file('attachments', []), true);
 
         return redirect()
             ->route('superadmin.support-tickets.show', $ticket->id)
             ->with('status', ['success' => 1, 'msg' => __('support_tickets.created')]);
     }
 
-    public function show($id)
+    public function show(Request $request, $id)
     {
-        $this->authorizeSuperadmin();
+        $this->authorizeAgent();
 
         $ticket = $this->findTicket($id);
+        if ($request->ajax()) {
+            return response()->json($this->service->pageUpdate($ticket, (int) $request->input('after_id'), true));
+        }
 
         return view('superadmin::support_tickets.show', [
             'ticket' => $ticket,
@@ -127,37 +102,25 @@ class SupportTicketController extends Controller
 
     public function reply(Request $request, $id)
     {
-        $this->authorizeSuperadmin();
+        $this->authorizeAgent();
         if ($denied = $this->demoDenied()) {
             return $denied;
         }
 
         $ticket = $this->findTicket($id);
-        $data = $request->validate([
-            'message' => 'required|string|max:10000',
-            'attachments' => 'nullable|array|max:5',
-            'attachments.*' => 'file|max:5120',
-        ]);
+        $data = $request->validate(['uuid' => 'nullable|uuid'] + SupportTicketService::messageRules());
+        $this->service->reply($ticket, auth()->user(), $data, $request->file('attachments', []), true);
 
-        DB::transaction(function () use ($ticket, $data, $request) {
-            $message = $ticket->messages()->create([
-                'user_id' => auth()->id(),
-                'body' => $data['message'],
-                'is_note' => 0,
-            ]);
-            $this->storeAttachments($message, $request);
-            $ticket->last_reply_at = now();
-            $ticket->save();
-        });
-
-        $this->notifier->send($ticket, 'replied', $data['message']);
+        if ($request->ajax()) {
+            return response()->json($this->service->pageUpdate($this->findTicket($id), (int) $request->input('after_id'), true));
+        }
 
         return back()->with('status', ['success' => 1, 'msg' => __('support_tickets.replied')]);
     }
 
     public function updateStatus(Request $request, $id)
     {
-        $this->authorizeSuperadmin();
+        $this->authorizeAgent();
         if ($denied = $this->demoDenied()) {
             return $denied;
         }
@@ -167,26 +130,14 @@ class SupportTicketController extends Controller
             'status' => 'required|in:open,in_progress,resolved,closed',
         ]);
 
-        if ($ticket->status !== $data['status']) {
-            $from = __('support_tickets.statuses.'.$ticket->status);
-            $to = __('support_tickets.statuses.'.$data['status']);
-            $ticket->status = $data['status'];
-            $ticket->save();
-            $note = __('support_tickets.status_note', ['from' => $from, 'to' => $to]);
-            $ticket->messages()->create([
-                'user_id' => auth()->id(),
-                'body' => $note,
-                'is_note' => 1,
-            ]);
-            $this->notifier->send($ticket, 'status', $note);
-        }
+        $this->service->changeStatus($ticket, $data['status'], auth()->user());
 
         return back()->with('status', ['success' => 1, 'msg' => __('support_tickets.status_updated')]);
     }
 
     public function updateTicketDepartment(Request $request, $id)
     {
-        $this->authorizeSuperadmin();
+        $this->authorizeAgent();
         if ($denied = $this->demoDenied()) {
             return $denied;
         }
@@ -195,18 +146,7 @@ class SupportTicketController extends Controller
         $data = $request->validate([
             'department_id' => 'nullable|integer|exists:support_departments,id',
         ]);
-        $departmentId = $data['department_id'] ?? null;
-        if ((int) $ticket->department_id !== (int) $departmentId) {
-            $ticket->department_id = $departmentId;
-            $ticket->assigned_to = $this->assigneeForDepartment($departmentId);
-            $ticket->save();
-            $name = $departmentId ? SupportDepartment::find($departmentId)->name : __('support_tickets.unassigned');
-            $ticket->messages()->create([
-                'user_id' => auth()->id(),
-                'body' => __('support_tickets.department_note', ['name' => $name]),
-                'is_note' => 1,
-            ]);
-        }
+        $this->service->changeDepartment($ticket, $data['department_id'] ?? null, auth()->user());
 
         return back()->with('status', ['success' => 1, 'msg' => __('support_tickets.department_updated')]);
     }
@@ -279,7 +219,9 @@ class SupportTicketController extends Controller
 
         return view('superadmin::support_tickets.assign', [
             'departments' => SupportDepartment::with('assignee.user')->orderBy('name')->get(),
-            'users' => $this->superadminUsers(),
+            'users' => $this->supportUsers(),
+            'candidates' => SupportAgent::candidates(),
+            'agents' => SupportAgent::pluck('user_id')->all(),
         ]);
     }
 
@@ -294,7 +236,7 @@ class SupportTicketController extends Controller
             'assignees' => 'nullable|array',
             'assignees.*' => 'nullable|integer|exists:users,id',
         ]);
-        $allowed = $this->superadminUsers()->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $allowed = $this->supportUsers()->pluck('id')->map(fn ($id) => (int) $id)->all();
 
         foreach (SupportDepartment::pluck('id') as $departmentId) {
             $userId = (int) ($data['assignees'][$departmentId] ?? 0);
@@ -314,13 +256,33 @@ class SupportTicketController extends Controller
         return back()->with('status', ['success' => 1, 'msg' => __('support_tickets.assign_saved')]);
     }
 
-    public function download($id)
+    public function saveAgents(Request $request)
     {
         $this->authorizeSuperadmin();
-        $attachment = SupportTicketAttachment::findOrFail($id);
-        abort_unless(Storage::disk('local')->exists($attachment->path), 404);
+        if ($denied = $this->demoDenied()) {
+            return $denied;
+        }
 
-        return Storage::disk('local')->download($attachment->path, $attachment->original_name);
+        $data = $request->validate(['agents' => 'nullable|array', 'agents.*' => 'integer']);
+        $ids = SupportAgent::candidates()->pluck('id')->intersect($data['agents'] ?? [])->values();
+        DB::transaction(function () use ($ids) {
+            $removed = SupportAgent::whereNotIn('user_id', $ids)->pluck('user_id');
+            SupportAgent::whereIn('user_id', $removed)->delete();
+            SupportDepartmentUser::whereIn('user_id', $removed)->delete();
+            foreach ($ids as $id) {
+                SupportAgent::firstOrCreate(['user_id' => $id]);
+            }
+        });
+
+        return back()->with('status', ['success' => 1, 'msg' => __('support_tickets.agents_saved')]);
+    }
+
+    public function download($id)
+    {
+        $this->authorizeAgent();
+        $attachment = SupportTicketAttachment::findOrFail($id);
+
+        return $attachment->download();
     }
 
     private function findTicket($id): SupportTicket
@@ -334,6 +296,11 @@ class SupportTicketController extends Controller
             'messages.user',
             'messages.attachments',
         ])->findOrFail($id);
+    }
+
+    private function authorizeAgent(): void
+    {
+        abort_unless(SupportAgent::allows(auth()->user()), 403, 'Unauthorized action.');
     }
 
     private function authorizeSuperadmin(): void
@@ -350,49 +317,11 @@ class SupportTicketController extends Controller
         return ! empty($notAllowed) ? $notAllowed : null;
     }
 
-    private function locationForBusiness($locationId, int $businessId): ?int
+    /** Everybody a department may be given to */
+    private function supportUsers()
     {
-        if (empty($locationId)) {
-            return null;
-        }
-
-        $location = BusinessLocation::where('business_id', $businessId)->find($locationId);
-
-        return $location ? $location->id : null;
-    }
-
-    private function assigneeForDepartment($departmentId): ?int
-    {
-        if (empty($departmentId)) {
-            return null;
-        }
-
-        $row = SupportDepartmentUser::where('department_id', $departmentId)->first();
-
-        return $row ? $row->user_id : null;
-    }
-
-    private function storeAttachments(SupportTicketMessage $message, Request $request): void
-    {
-        foreach ($request->file('attachments', []) as $file) {
-            if (! $file) {
-                continue;
-            }
-            $path = $file->store('support-tickets/'.$message->ticket_id, 'local');
-            $message->attachments()->create([
-                'original_name' => $file->getClientOriginalName(),
-                'path' => $path,
-            ]);
-        }
-    }
-
-    private function superadminUsers()
-    {
-        return User::where('status', 'active')
-            ->where('allow_login', 1)
-            ->orderBy('username')
-            ->get()
-            ->filter(fn (User $user) => $user->can('superadmin'))
-            ->values();
+        return SupportAgent::superadmins()
+            ->merge(SupportAgent::candidates()->whereIn('id', SupportAgent::pluck('user_id')))
+            ->where('allow_login', 1)->sortBy('username')->values();
     }
 }

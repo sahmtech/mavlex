@@ -30,6 +30,13 @@ return [
 
     'disks' => [
 
+        // Outside the public folder: opened only through the pages that check the user
+        'support' => [
+            'driver' => 'local',
+            'root' => storage_path('app'),
+            'throw' => false,
+        ],
+
         'local' => [
             'driver' => 'local',
             'root' => public_path('uploads'),
