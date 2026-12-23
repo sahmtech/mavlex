@@ -13,6 +13,7 @@
                 <th>@lang('cashier_devices.branch')</th>
                 <th>@lang('cashier_devices.code')</th>
                 <th>@lang('cashier_devices.status')</th>
+                <th>@lang('cashier_devices.connection')</th>
                 <th>@lang('cashier_devices.installation')</th>
                 <th>@lang('cashier_devices.version')</th>
                 <th>@lang('cashier_devices.installed_at')</th>
@@ -41,6 +42,18 @@
                             <span class="label label-success">@lang('cashier_devices.state_working')</span>
                         @else
                             <span class="label label-default">@lang('cashier_devices.state_waiting')</span>
+                        @endif
+                    </td>
+                    <td>
+                        @if (! $device->canWork() || ! $device->isLinked())
+                            <span class="text-muted">-</span>
+                        @elseif ($device->isOnline())
+                            <span class="label label-success"><i class="fa fa-wifi"></i> @lang('cashier_devices.online')</span>
+                        @else
+                            <span class="label label-default">@lang('cashier_devices.offline')</span>
+                            @if ($device->lastSeen())
+                                <br><small class="text-muted">{{ $device->lastSeen()->locale(app()->getLocale())->diffForHumans() }}</small>
+                            @endif
                         @endif
                     </td>
                     <td>
@@ -87,8 +100,9 @@
                     </td>
                 </tr>
             @empty
-                <tr><td colspan="9" class="text-center text-muted">@lang('cashier_devices.empty')</td></tr>
+                <tr><td colspan="10" class="text-center text-muted">@lang('cashier_devices.empty')</td></tr>
             @endforelse
         </tbody>
     </table>
 </div>
+<p class="help-block">@lang('cashier_devices.connection_help')</p>

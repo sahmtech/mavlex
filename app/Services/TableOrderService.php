@@ -432,6 +432,8 @@ class TableOrderService
             'status' => $order->status,
             'in_checkout' => $order->isInCheckout(),
             'action' => $action,
+            // Who made the change: the apps alert only for changes made by someone else
+            'by' => $user->id,
         ]);
 
         return $order;

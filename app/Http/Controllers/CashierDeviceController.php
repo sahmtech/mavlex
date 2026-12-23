@@ -54,7 +54,7 @@ class CashierDeviceController extends Controller
             ->when($permitted != 'all', function ($query) use ($permitted) {
                 $query->whereIn('location_id', $permitted);
             })
-            ->with(['location:id,name', 'linkedBy:id,surname,first_name,last_name'])
+            ->with(['location:id,name', 'linkedBy:id,surname,first_name,last_name', 'business:id,time_zone'])
             ->orderBy('location_id')->orderBy('id')
             ->get();
 

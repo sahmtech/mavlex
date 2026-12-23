@@ -196,6 +196,23 @@ class TableOrderApiTest extends TestCase
         $this->postJson(self::URL."/$id/take")->assertStatus(409)->assertJsonPath('error.code', 'taken');
     }
 
+    public function test_events_say_who_made_the_change()
+    {
+        $socket = $this->spy(\App\Services\SocketService::class);
+        $id = $this->postJson(self::URL, $this->payload([$this->line()], ['source' => 'cashier']))->assertOk()->json('data.id');
+
+        $waiter = $this->colleague([$this->table->location_id]);
+        Passport::actingAs($waiter);
+        $this->postJson(self::URL."/$id/take")->assertOk();
+
+        $socket->shouldHaveReceived('toLocation')->withArgs(function ($location, $event, $data) use ($id) {
+            return $event === 'order.created' && $data['order_id'] == $id && $data['by'] === $this->user->id;
+        });
+        $socket->shouldHaveReceived('toLocation')->withArgs(function ($location, $event, $data) use ($id, $waiter) {
+            return $event === 'order.updated' && $data['action'] === 'taken' && $data['by'] === $waiter->id;
+        });
+    }
+
     public function test_access_and_invalid_data()
     {
         $order = $this->order();
