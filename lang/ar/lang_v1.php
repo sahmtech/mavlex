@@ -285,7 +285,7 @@ return [
     'time_format' => 'تنسيق الوقت',
     '12_hour' => '12 ساعة',
     '24_hour' => '24 ساعة',
-    "list_quotations" => "كل عروض الأسعار",
+    "list_quotations" => "عروض الأسعار",
     "list_drafts" => "كل المسودات",
     "you_cannot_delete_this_contact" => "لا يمكن حذف جهة الاتصال - توجد معاملات بالفعل لجهة الاتصال.",
     "enable_row" => "تمكين الصف",

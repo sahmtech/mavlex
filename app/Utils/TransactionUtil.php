@@ -1588,7 +1588,8 @@ class TransactionUtil extends Util
             $output['show_base_unit_details'] = ! empty($il->common_settings['show_base_unit_details']);
 
             $output['tax_summary_label'] = $il->common_settings['tax_summary_label'] ?? '';
-            $details = $this->_receiptDetailsSellLines($lines, $il, $business_details);
+            // Drafts and quotations: the line amounts must add up to the totals saved with them
+            $details = $this->_receiptDetailsSellLines($lines, $il, $business_details, $transaction->status == 'draft');
 
             $output['lines'] = $details['lines'];
             $output['taxes'] = [];
@@ -2338,12 +2339,13 @@ class TransactionUtil extends Util
      * For simple percentage taxes, derive tax from line subtotal to avoid
      * per-unit rounding drift (e.g. 0.525 stored as 0.53).
      */
-    protected function getReceiptLineAmounts($line, $tax_details)
+    protected function getReceiptLineAmounts($line, $tax_details, $use_saved_tax = false)
     {
         $line_total_exc_tax_uf = $line->unit_price * $line->quantity;
         $line_tax_uf = $line->quantity * $line->item_tax;
 
-        if (! empty($tax_details) && empty($tax_details->is_tax_group)) {
+        // A draft or quotation keeps the totals of the sale screen, which come from the saved unit tax
+        if (! $use_saved_tax && ! empty($tax_details) && empty($tax_details->is_tax_group)) {
             $sub_taxes = $tax_details->sub_taxes ?? collect();
             if ($sub_taxes->isEmpty()) {
                 if (! empty($tax_details->min_amount) && $line->unit_price < $tax_details->min_amount) {
@@ -2370,7 +2372,7 @@ class TransactionUtil extends Util
      *
      * @return array
      */
-    protected function _receiptDetailsSellLines($lines, $il, $business_details)
+    protected function _receiptDetailsSellLines($lines, $il, $business_details, $use_saved_tax = false)
     {
         $is_lot_number_enabled = $business_details->enable_lot_number;
         $is_product_expiry_enabled = $business_details->enable_product_expiry;
@@ -2389,7 +2391,7 @@ class TransactionUtil extends Util
             $brand = $line->product->brand;
             $cat = $line->product->category;
             $tax_details = TaxRate::with('sub_taxes')->find($line->tax_id);
-            $line_amounts = $this->getReceiptLineAmounts($line, $tax_details);
+            $line_amounts = $this->getReceiptLineAmounts($line, $tax_details, $use_saved_tax);
 
             $unit_name = ! empty($unit->short_name) ? $unit->short_name : '';
             $base_unit_name = $unit_name;
