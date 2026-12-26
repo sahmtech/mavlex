@@ -51,9 +51,12 @@ class TableOrderPageTest extends TestCase
         ]);
     }
 
-    protected function open(User $user, $url, $ajax = false)
+    /** $module: the "Table orders" option of the business settings, set only in this session */
+    protected function open(User $user, $url, $ajax = false, $module = true)
     {
         $business = Business::find(131);
+        $modules = array_values(array_diff((array) $business->enabled_modules, ['table_orders']));
+        $business->enabled_modules = $module ? array_merge($modules, ['table_orders']) : $modules;
         $session = [
             'user' => ['id' => $user->id, 'business_id' => 131, 'language' => 'ar', 'first_name' => 'phpunit', 'last_name' => '', 'surname' => '', 'email' => ''],
             'business' => $business,
@@ -77,6 +80,17 @@ class TableOrderPageTest extends TestCase
             ->assertSee('table_orders_table', false)
             ->assertSee('طلبات الطاولات')
             ->assertDontSee('table_orders.subtitle');
+    }
+
+    public function test_hidden_unless_chosen_in_settings()
+    {
+        $this->open($this->user, self::URL, false, false)->assertStatus(403);
+        $this->open($this->user, self::URL.'?draw=1&start=0&length=10', true, false)->assertStatus(403);
+        $this->open($this->user, self::URL.'/'.$this->order->id, true, false)->assertStatus(403);
+
+        $link = 'href="'.action([\App\Http\Controllers\Restaurant\TableOrderController::class, 'index']).'"';
+        $this->open($this->user, '/sells', false, false)->assertStatus(200)->assertDontSee($link, false);
+        $this->open($this->user, '/sells')->assertStatus(200)->assertSee($link, false);
     }
 
     public function test_list_and_filters()

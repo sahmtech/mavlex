@@ -496,6 +496,11 @@ class ModuleUtil extends Util
                 'name' => __('restaurant.tables'),
                 'tooltip' => __('restaurant.tooltip_tables'),
             ],
+            // Hidden unless chosen: the page of the table orders received from the cashier and waiter apps
+            'table_orders' => [
+                'name' => __('table_orders.table_orders'),
+                'tooltip' => __('table_orders.module_tooltip'),
+            ],
             'modifiers' => [
                 'name' => __('restaurant.modifiers'),
                 'tooltip' => __('restaurant.tooltip_modifiers'),

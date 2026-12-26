@@ -46,4 +46,5 @@ return [
     'log_checkout_stopped' => 'Payment stopped',
     'log_paid' => 'Paid',
     'log_cancelled' => 'Order cancelled',
+    'module_tooltip' => 'Shows the Table orders page in the sales menu: the orders received from the cashier and waiter apps.',
 ];

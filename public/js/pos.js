@@ -537,7 +537,7 @@ $(document).ready(function () {
                     item_tax = 0;
                 }
                 __write_number($(this), unit_price_inc_tax);
-                __write_precision_number(tr.find("input.item_tax"), item_tax, 2);
+                __write_precision_number(tr.find("input.item_tax"), item_tax, sell_money_decimals());
                 update_unit_price_after_discount(tr);
 
                 var kept_line_total = quantity * unit_price_inc_tax;
@@ -2150,7 +2150,7 @@ function sync_sell_row_prices_before_submit() {
                 item_tax = 0;
             }
             __write_number(tr.find("input.pos_unit_price_inc_tax"), entered_inc);
-            __write_precision_number(tr.find("input.item_tax"), item_tax, 2);
+            __write_precision_number(tr.find("input.item_tax"), item_tax, sell_money_decimals());
             return;
         }
 
@@ -2473,16 +2473,22 @@ function get_subtotal() {
 //     calculate_balance_due();
 //     store_footer_data();
 // }
+// Money on the sale screen keeps 2 decimals, or 3 when the currency is set to 3 decimals in the business settings
+function sell_money_decimals() {
+    return parseInt(__currency_precision, 10) === 3 ? 3 : 2;
+}
+
 function round_sell_money(value) {
     if (!isFinite(value)) {
         return 0;
     }
 
     var sign = value < 0 ? -1 : 1;
+    var factor = Math.pow(10, sell_money_decimals());
     var stabilized = Math.round((Math.abs(value) + Number.EPSILON) * 1e8) / 1e8;
-    var cents = Math.round(stabilized * 100);
+    var units = Math.round(stabilized * factor);
 
-    return (sign * cents) / 100;
+    return (sign * units) / factor;
 }
 
 function direct_sell_simple_tax_row(tr) {
@@ -2504,7 +2510,7 @@ function write_direct_sell_line_from_prices(tr, inclusive, item_tax) {
     tr.find('input[name^="item_price"]').val(
         __number_f(inclusive, false, false, __currency_precision)
     );
-    __write_precision_number(tr.find("input.item_tax"), item_tax, 2);
+    __write_precision_number(tr.find("input.item_tax"), item_tax, sell_money_decimals());
     pos_total_row();
     store_data_local_storage(tr.prop("outerHTML"), "update");
 }
@@ -2681,7 +2687,7 @@ function direct_sell_summary_from_rows() {
                 var price_input = $(this).find("input.pos_unit_price").get(0);
                 if (price_input && document.activeElement !== price_input && Math.abs((__read_number($(price_input)) || 0) - shown_net) >= 0.001) {
                     __write_number($(price_input), shown_net);
-                    __write_precision_number($(this).find("input.item_tax"), round_sell_money(unit_inc - shown_net), 2);
+                    __write_precision_number($(this).find("input.item_tax"), round_sell_money(unit_inc - shown_net), sell_money_decimals());
                 }
             }
             if (Math.abs(net_unit - exact_net) < 0.02) {

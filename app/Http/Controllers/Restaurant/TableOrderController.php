@@ -31,6 +31,10 @@ class TableOrderController extends Controller
         if (! auth()->user()->can('sell.view') && ! auth()->user()->can('direct_sell.view')) {
             abort(403, 'Unauthorized action.');
         }
+        // Chosen in the business settings (modules); the apps' API does not depend on it
+        if (! $this->util->isModuleEnabled('table_orders')) {
+            abort(403, 'Unauthorized action.');
+        }
         $query = TableOrder::where('table_orders.business_id', request()->session()->get('user.business_id'));
         $permitted = auth()->user()->permitted_locations();
         if ($permitted != 'all') {

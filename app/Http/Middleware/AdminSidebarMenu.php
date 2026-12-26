@@ -323,7 +323,7 @@ class AdminSidebarMenu
                             );
                         }
 
-                        if (in_array('tables', $enabled_modules) && (auth()->user()->can('sell.view') || auth()->user()->can('direct_sell.view'))) {
+                        if (in_array('table_orders', $enabled_modules) && (auth()->user()->can('sell.view') || auth()->user()->can('direct_sell.view'))) {
                             $sub->url(
                                 action([\App\Http\Controllers\Restaurant\TableOrderController::class, 'index']),
                                 __('table_orders.table_orders'),
