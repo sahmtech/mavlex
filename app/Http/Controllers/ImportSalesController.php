@@ -128,7 +128,13 @@ class ImportSalesController extends Controller
 
             $business_locations = BusinessLocation::forDropdown($business_id);
 
-            return view('import_sales.preview')->with(compact('parsed_array', 'import_fields', 'file_name', 'business_locations', 'match_array'));
+            //Payment methods enabled for each location
+            $location_payment_types = [];
+            foreach ($business_locations as $id => $name) {
+                $location_payment_types[$id] = $this->transactionUtil->payment_types($id);
+            }
+
+            return view('import_sales.preview')->with(compact('parsed_array', 'import_fields', 'file_name', 'business_locations', 'match_array', 'location_payment_types'));
         }
     }
 
@@ -176,6 +182,12 @@ class ImportSalesController extends Controller
             $business_id = $request->session()->get('user.business_id');
 
             $file_path = public_path('uploads/temp/'.$file_name);
+
+            $payment = null;
+            if ($request->input('payment_status') == 'paid') {
+                $payment = $this->__getImportPayment($business_id, $location_id, $request->input('payment_method'));
+            }
+
             $parsed_array = $this->__parseData($file_name);
             //Remove header row
             unset($parsed_array[0]);
@@ -184,7 +196,7 @@ class ImportSalesController extends Controller
             ini_set('max_execution_time', 0);
             ini_set('memory_limit', -1);
 
-            $this->__importSales($formatted_sales_data, $business_id, $location_id);
+            $this->__importSales($formatted_sales_data, $business_id, $location_id, $payment);
 
             DB::commit();
 
@@ -209,7 +221,36 @@ class ImportSalesController extends Controller
         return redirect('import-sales')->with('status', $output);
     }
 
-    private function __importSales($formated_data, $business_id, $location_id)
+    /**
+     * Validates the selected payment method and returns the payment details
+     * to be added to every imported sale
+     *
+     * @return array
+     */
+    private function __getImportPayment($business_id, $location_id, $method)
+    {
+        $location = BusinessLocation::where('business_id', $business_id)->findOrFail($location_id);
+
+        if (empty($method) || ! array_key_exists($method, $this->transactionUtil->payment_types($location))) {
+            throw new \Exception(__('lang_v1.import_sale_payment_method_required'));
+        }
+
+        $payment = ['method' => $method];
+
+        if (strpos($method, 'custom_pay_') === 0) {
+            $payment['transaction_no_'.substr($method, strlen('custom_pay_'))] = null;
+        }
+
+        //Use default account of the payment method, same as in sale screen
+        if ($this->moduleUtil->isModuleEnabled('account')) {
+            $default_accounts = json_decode($location->default_payment_accounts, true);
+            $payment['account_id'] = ! empty($default_accounts[$method]['account']) ? $default_accounts[$method]['account'] : null;
+        }
+
+        return $payment;
+    }
+
+    private function __importSales($formated_data, $business_id, $location_id, $payment = null)
     {
         $import_batch = Transaction::where('business_id', $business_id)->max('import_batch');
 
@@ -424,6 +465,15 @@ class ImportSalesController extends Controller
                             $location_id
                         );
                 }
+            }
+
+            //Add full payment on the same date of the sale
+            if (! empty($payment)) {
+                $payment_line = array_merge($payment, [
+                    'amount' => $transaction->final_total,
+                    'paid_on' => $transaction->transaction_date,
+                ]);
+                $this->transactionUtil->createOrUpdatePaymentLines($transaction, [$payment_line], $business_id, null, false);
             }
 
             //Update payment status

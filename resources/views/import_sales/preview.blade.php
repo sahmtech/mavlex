@@ -27,6 +27,20 @@
             </div>
         </div>
     </div>
+    <div class="row">
+        <div class="col-md-6">
+            <div class="form-group">
+                {!! Form::label('payment_status', __('sale.payment_status') . ':*') !!}
+                {!! Form::select('payment_status', ['due' => __('lang_v1.unpaid'), 'paid' => __('lang_v1.paid')], 'due', ['class' => 'form-control', 'required']); !!}
+            </div>
+        </div>
+        <div class="col-md-6 hide" id="payment_method_div">
+            <div class="form-group">
+                {!! Form::label('payment_method', __('lang_v1.payment_method') . ':*') !!}
+                {!! Form::select('payment_method', [], null, ['class' => 'form-control', 'disabled', 'placeholder' => __('messages.please_select')]); !!}
+            </div>
+        </div>
+    </div>
     @endcomponent
     @component('components.widget')
     <div class="row">
@@ -70,6 +84,28 @@
 @stop
 @section('javascript')
 <script type="text/javascript">
+    var location_payment_types = @json($location_payment_types);
+
+    //Show payment methods enabled in the selected location
+    function updatePaymentMethods() {
+        var is_paid = $('#payment_status').val() == 'paid';
+        var payment_method = $('#payment_method');
+        var selected = payment_method.val();
+        var payment_types = location_payment_types[$('#location_id').val()] || {};
+
+        payment_method.find('option').not('[value=""]').remove();
+        $.each(payment_types, function(key, label) {
+            payment_method.append($('<option>', {value: key, text: label}));
+        });
+        payment_method.val(selected && payment_types[selected] ? selected : '');
+
+        $('#payment_method_div').toggleClass('hide', !is_paid);
+        payment_method.prop('disabled', !is_paid).prop('required', is_paid);
+    }
+
+    $(document).on('change', '#location_id, #payment_status', updatePaymentMethods);
+    $(document).ready(updatePaymentMethods);
+
     $(document).on('submit', 'form#import_sale_form', function(){
         var import_fields = [];
 
