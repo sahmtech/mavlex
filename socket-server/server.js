@@ -5,6 +5,7 @@ const { Server } = require('socket.io');
 const { readToken, isFromLaravel } = require('./auth');
 
 const MAX_BODY = 256 * 1024;
+const CLOSE_GRACE_MS = 5000;
 
 function readBody(req) {
   return new Promise((resolve, reject) => {
@@ -24,7 +25,7 @@ function readBody(req) {
   });
 }
 
-function createServer({ secret, origins = [] }) {
+function createServer({ secret, origins = [], closeGraceMs = CLOSE_GRACE_MS }) {
   if (!secret || secret.length < 32) throw new Error('SOCKET_SECRET must have at least 32 characters');
 
   const reply = (res, status, data) => {
@@ -88,7 +89,12 @@ function createServer({ secret, origins = [] }) {
     // The app asks Laravel for a new token and connects again, so a blocked user does not stay connected
     const timer = setTimeout(() => {
       socket.emit('token.expired');
-      socket.disconnect(true);
+      // The app closes the connection itself. Closing it here at the same moment makes the Dart client close
+      // a closed WebSocket, an error that it does not catch (WebSocketConnectionClosed)
+      const { conn } = socket;
+      socket.disconnect();
+      const force = setTimeout(() => conn.close(), closeGraceMs);
+      conn.once('close', () => clearTimeout(force));
     }, Math.max(0, user.exp * 1000 - Date.now()));
     socket.on('disconnect', () => clearTimeout(timer));
   });

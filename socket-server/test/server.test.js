@@ -3,6 +3,7 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert');
 const { io: connect } = require('socket.io-client');
+const { WebSocket } = require('ws'); // installed with socket.io
 const { createServer } = require('../server');
 const { sign } = require('../auth');
 
@@ -39,7 +40,7 @@ const wait = (ms) => new Promise((r) => { setTimeout(r, ms); });
 const orders = (client) => client.received.filter(([event]) => event.startsWith('order.'));
 
 before(async () => {
-  app = createServer({ secret });
+  app = createServer({ secret, closeGraceMs: 300 });
   await new Promise((r) => { app.server.listen(0, '127.0.0.1', r); });
   url = `http://127.0.0.1:${app.server.address().port}`;
 });
@@ -94,6 +95,27 @@ test('a device is disconnected when its token expires', async () => {
   await wait(800);
   assert.equal(client.connected, false);
   assert.ok(client.received.some(([event]) => event === 'token.expired'));
+});
+
+test('on expiry the app closes the connection, and one that does not is closed by the server', async () => {
+  const { port } = app.server.address();
+  const expire = (closes) => new Promise((resolve, reject) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/socket.io/?EIO=4&transport=websocket`);
+    const auth = JSON.stringify({ token: token({ user_id: 1, locations: [1], exp: Date.now() / 1000 + 0.2 }) });
+    let left;
+    ws.addEventListener('message', ({ data }) => {
+      if (data[0] === '0') ws.send(`40${auth}`);
+      if (data === '41') {
+        left = Date.now();
+        if (closes) ws.close();
+      }
+    });
+    ws.addEventListener('close', () => resolve(Date.now() - left));
+    ws.addEventListener('error', reject);
+  });
+  const [silent, polite] = await Promise.all([expire(false), expire(true)]);
+  assert.ok(silent >= 250, `closed after ${silent} ms`);
+  assert.ok(polite < 250, `closed after ${polite} ms`);
 });
 
 test('support events reach the business of the ticket and the support team only', async () => {
