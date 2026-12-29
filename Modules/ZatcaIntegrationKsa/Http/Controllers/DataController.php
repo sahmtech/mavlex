@@ -3,6 +3,8 @@
 namespace Modules\ZatcaIntegrationKsa\Http\Controllers;
 
 use App\Business;
+use App\BusinessLocation;
+use App\Transaction;
 use App\Utils\ModuleUtil;
 use Illuminate\Http\Request;
 use Menu;
@@ -47,6 +49,21 @@ class DataController extends ZatcaInvoiceController
         ];
     }
 
+    /**
+     * A branch that is not linked to ZATCA has no certificate to sign with. Its invoices stay pending,
+     * as in the daily sync, and can be sent after the branch is linked.
+     */
+    private function isLocationOnboarded($transaction_id, $business_id)
+    {
+        $location_id = Transaction::where('business_id', $business_id)->where('id', $transaction_id)->value('location_id');
+
+        return BusinessLocation::where('business_id', $business_id)
+            ->where('id', $location_id)
+            ->whereNotNull('zatca_response')
+            ->whereNotNull('zatca_details')
+            ->exists();
+    }
+
     public function after_sales($data)
     {
         $transaction_id = $data['transaction']['id'];
@@ -60,7 +77,7 @@ class DataController extends ZatcaInvoiceController
         $buniess = $buniess = Business::find($business_id);
         $settings = json_decode($buniess->zatca_settings, true);
 
-        if ((isset($settings['sync_frequency']) && $settings['sync_frequency'] == 'instant')) {
+        if ((isset($settings['sync_frequency']) && $settings['sync_frequency'] == 'instant') && $this->isLocationOnboarded($transaction_id, $business_id)) {
             return $this->sync_zatca_sale($transaction_id, $business_id);
         }
     }
@@ -73,7 +90,7 @@ class DataController extends ZatcaInvoiceController
         $buniess = $buniess = Business::find($business_id);
         $settings = json_decode($buniess->zatca_settings, true);
 
-        if ((isset($settings['sync_frequency']) && $settings['sync_frequency'] == 'instant')) {
+        if ((isset($settings['sync_frequency']) && $settings['sync_frequency'] == 'instant') && $this->isLocationOnboarded($transaction->return_parent_id ?: $transaction->id, $business_id)) {
             return $this->sync_zatca_sale_return($transaction->id, $business_id);
         }
     }
