@@ -69,6 +69,14 @@ class HomeController extends Controller
             return redirect()->action([\Modules\Crm\Http\Controllers\DashboardController::class, 'index']);
         }
 
+        // The superadmin works from the superadmin dashboard. Redirected from here, and not from the login,
+        // because this route fills the session data that the superadmin pages need
+        if ($user->can('superadmin') && $this->moduleUtil->isModuleInstalled('Superadmin')) {
+            request()->session()->reflash();
+
+            return redirect()->action([\Modules\Superadmin\Http\Controllers\SuperadminController::class, 'index']);
+        }
+
         $business_id = request()->session()->get('user.business_id');
 
         $is_admin = $this->businessUtil->is_admin(auth()->user());

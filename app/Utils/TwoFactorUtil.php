@@ -155,7 +155,7 @@ class TwoFactorUtil
 
     public function redirectPath(User $user): string
     {
-        if (! $user->can('dashboard.data') && $user->can('sell.create')) {
+        if (! $user->can('superadmin') && ! $user->can('dashboard.data') && $user->can('sell.create')) {
             return '/pos/create';
         }
 

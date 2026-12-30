@@ -172,7 +172,7 @@ class LoginController extends Controller
     protected function redirectTo()
     {
         $user = \Auth::user();
-        if (! $user->can('dashboard.data') && $user->can('sell.create')) {
+        if (! $user->can('superadmin') && ! $user->can('dashboard.data') && $user->can('sell.create')) {
             return '/pos/create';
         }
 
