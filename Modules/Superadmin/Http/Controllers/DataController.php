@@ -176,7 +176,7 @@ class DataController extends Controller
                     <path d="M17.27 20l-1.3 .75"></path>
                     <path d="M15.97 17.25l1.3 .75"></path>
                     <path d="M20.733 20l1.3 .75"></path>
-                  </svg>', 'style' => config('app.env') == 'demo' ? 'background-color: #12DDDC;color:white' : '', 'active' => request()->segment(1) == 'superadmin']
+                  </svg>', 'style' => config('app.env') == 'demo' ? 'background-color: #12DDDC;color:white' : '', 'active' => request()->segment(1) == 'superadmin', 'data-menu-key' => 'superadmin']
                     )->order(1);
                 }
             );
@@ -198,7 +198,7 @@ class DataController extends Controller
                     $sub->url(route('academy.sections'), __('academy.sections'), ['icon' => '', 'active' => request()->segment(1) == 'academy' && request()->segment(2) == 'sections']);
                     $sub->url(route('academy.videos'), __('academy.videos'), ['icon' => '', 'active' => request()->segment(1) == 'academy' && request()->segment(2) == 'videos']);
                 },
-                ['icon' => '<svg aria-hidden="true" class="tw-size-5 tw-shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M22 9l-10 -4l-10 4l10 4l10 -4v6"/><path d="M6 10.6v5.4a6 3 0 0 0 12 0v-5.4"/></svg>', 'active' => request()->segment(1) == 'academy']
+                ['icon' => '<svg aria-hidden="true" class="tw-size-5 tw-shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round"><path stroke="none" d="M0 0h24v24H0z" fill="none"/><path d="M22 9l-10 -4l-10 4l10 4l10 -4v6"/><path d="M6 10.6v5.4a6 3 0 0 0 12 0v-5.4"/></svg>', 'active' => request()->segment(1) == 'academy', 'data-menu-key' => 'academy']
             )->order(2);
         }
 

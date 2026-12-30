@@ -172,7 +172,7 @@ class DataController extends Controller
                             }
                         },
 
-                        ['icon' => 'fas fa-money-check fa', 'style' => config('app.env') == 'demo' ? 'background-color: #D483D9;' : '', 'active' => request()->segment(1) == 'accounting']
+                        ['icon' => 'fas fa-money-check fa', 'style' => config('app.env') == 'demo' ? 'background-color: #D483D9;' : '', 'active' => request()->segment(1) == 'accounting', 'data-menu-key' => 'accounting']
                     )->order(70);
                 }
             );

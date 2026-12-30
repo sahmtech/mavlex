@@ -47,6 +47,7 @@ use App\Http\Controllers\RoleController;
 use App\Http\Controllers\SalesCommissionAgentController;
 use App\Http\Controllers\SalesOrderController;
 use App\Http\Controllers\SellController;
+use App\Http\Controllers\SidebarMenuController;
 use App\Http\Controllers\CreditNotesController;
 use App\Http\Controllers\SellingPriceGroupController;
 use App\Http\Controllers\SellPosController;
@@ -165,6 +166,9 @@ Route::middleware(['setData', 'auth', 'SetSessionData', 'language', 'timezone', 
     Route::post('/test-sms', [BusinessController::class, 'testSmsConfiguration']);
     Route::get('/business/settings', [BusinessController::class, 'getBusinessSettings'])->name('business.getBusinessSettings');
     Route::post('/business/update', [BusinessController::class, 'postBusinessSettings'])->name('business.postBusinessSettings');
+    Route::get('/sidebar-menu', [SidebarMenuController::class, 'edit'])->name('sidebar-menu.edit');
+    Route::post('/sidebar-menu', [SidebarMenuController::class, 'update'])->name('sidebar-menu.update');
+    Route::post('/sidebar-menu/reset', [SidebarMenuController::class, 'reset'])->name('sidebar-menu.reset');
     Route::get('/user/profile', [UserController::class, 'getProfile'])->name('user.getProfile');
     Route::post('/user/update', [UserController::class, 'updateProfile'])->name('user.updateProfile');
     Route::post('/user/update-password', [UserController::class, 'updatePassword'])->name('user.updatePassword');

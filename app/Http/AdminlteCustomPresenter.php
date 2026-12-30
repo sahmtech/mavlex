@@ -144,6 +144,9 @@ class AdminlteCustomPresenter extends Presenter
            
 
             foreach ($item->getChilds() as $child) {
+                if ($child->hidden()) {
+                    continue;
+                }
 
                 $isActive = $child->isActive() ? 'tw-text-primary-700' : '';
 

@@ -15,7 +15,7 @@
     </a>
 
     <!-- Sidebar Menu -->
-    {!! Menu::render('admin-sidebar-menu', 'adminltecustom') !!}
+    {!! app(\App\Utils\SidebarMenu::class)->render() !!}
 
     <!-- /.sidebar-menu -->
     <!-- /.sidebar -->
